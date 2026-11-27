@@ -127,10 +127,13 @@ class TestUnitDim:
 
     def test_unit_dim_two_is_valid_for_sequence_layout(self):
         # (B, T, F) with units on the last dim: statistics pool over B and T.
-        m = DARL(2, unit_dim=2, rho=0.0)
         z = torch.tensor([[[-1.0, 1.0], [-1.0, -1.0]]])  # unit0: 2/2, unit1: 1/2
+        m = DARL(2, unit_dim=2, rho=0.0, signal="F")
         train_step(m, z)
         assert torch.allclose(m.D, torch.tensor([1.0, 0.5]))
+        m = DARL(2, unit_dim=2, rho=0.0)  # DARL-B: only unit0 is dead on all of I_j
+        train_step(m, z)
+        assert torch.equal(m.D, torch.tensor([1.0, 0.0]))
 
 
 # ---------------------------------------------------- 4. finite-value checks

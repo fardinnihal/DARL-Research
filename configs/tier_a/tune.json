@@ -1,0 +1,79 @@
+{
+  "name": "tune",
+  "seeds": {
+    "start": 1000,
+    "count": 10
+  },
+  "settings": [
+    {
+      "name": "S1-abs-L10-W2",
+      "target": "abs",
+      "n_layers": 10,
+      "width": 2
+    },
+    {
+      "name": "S2-abs-L20-W4",
+      "target": "abs",
+      "n_layers": 20,
+      "width": 4
+    },
+    {
+      "name": "S3-abs2d-L20-W4",
+      "target": "abs2d",
+      "n_layers": 20,
+      "width": 4
+    }
+  ],
+  "train": {},
+  "arms": [
+    {
+      "name": "LReLU-0.05",
+      "activation": "leaky_relu",
+      "init": "he",
+      "act_kwargs": {
+        "negative_slope": 0.05
+      }
+    },
+    {
+      "name": "LReLU-0.1",
+      "activation": "leaky_relu",
+      "init": "he",
+      "act_kwargs": {
+        "negative_slope": 0.1
+      }
+    },
+    {
+      "name": "LReLU-0.2",
+      "activation": "leaky_relu",
+      "init": "he",
+      "act_kwargs": {
+        "negative_slope": 0.2
+      }
+    },
+    {
+      "name": "LReLU-0.3",
+      "activation": "leaky_relu",
+      "init": "he",
+      "act_kwargs": {
+        "negative_slope": 0.3
+      }
+    },
+    {
+      "name": "LReLU-0.6",
+      "activation": "leaky_relu",
+      "init": "he",
+      "act_kwargs": {
+        "negative_slope": 0.6
+      }
+    },
+    {
+      "name": "LReLU-0.9",
+      "activation": "leaky_relu",
+      "init": "he",
+      "act_kwargs": {
+        "negative_slope": 0.9
+      }
+    }
+  ],
+  "comment": "LeakyReLU slope selection on VALIDATION MSE; tuning seeds 1000-1009 are disjoint from main seeds 0-49"
+}

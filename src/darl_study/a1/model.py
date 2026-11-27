@@ -70,7 +70,9 @@ def make_activation(name: str, width: int, **kwargs: Any) -> nn.Module:
         if unknown:
             raise ValueError(f"unknown DARL arguments: {sorted(unknown)}")
         params = {**DARL_A1_DEFAULTS, **kwargs}
-        return DARL(width, **params)
+        # Legacy Stage 2 A1 study: built on the earlier draft's signal (now DARL-F).
+        # Passed here, not stored in DARL_A1_DEFAULTS, so recorded config hashes stay valid.
+        return DARL(width, signal="F", **params)
     raise ValueError(f"unknown activation {name!r}; choose from {ACTIVATIONS}")
 
 

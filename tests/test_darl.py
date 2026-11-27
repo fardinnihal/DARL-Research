@@ -20,6 +20,7 @@ def make(num_units=3, **kw):
     kw.setdefault("alpha_max", 0.3)
     kw.setdefault("p", 1.0)
     kw.setdefault("rho", 0.9)
+    kw.setdefault("signal", "F")  # Stage 1 tests were written for the fraction signal
     return DARL(num_units, **kw)
 
 
