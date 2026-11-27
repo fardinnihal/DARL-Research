@@ -26,8 +26,8 @@ IN, HID, OUT = 6, 8, 3
 def make_model(rho=0.9, seed=0):
     torch.manual_seed(seed)
     return nn.Sequential(
-        nn.Linear(IN, HID), DARL(HID, rho=rho),
-        nn.Linear(HID, HID), DARL(HID, rho=rho),
+        nn.Linear(IN, HID), DARL(HID, rho=rho, p=1.0, signal="F"),
+        nn.Linear(HID, HID), DARL(HID, rho=rho, p=1.0, signal="F"),
         nn.Linear(HID, OUT),
     )
 

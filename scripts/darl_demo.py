@@ -13,7 +13,7 @@ from darl_study.activations import DARL, darl_tracking
 
 def main() -> None:
     torch.manual_seed(0)
-    m = DARL(3, alpha_min=0.01, alpha_max=0.3, p=1.0, rho=0.99)
+    m = DARL(3, alpha_min=0.01, alpha_max=0.3, p=1.0, rho=0.99, signal="F")
     m.train()
     z = torch.tensor([[-1.0, 1.0, -1.0], [-1.0, 1.0, 1.0]])  # r = [1.0, 0.0, 0.5]
 

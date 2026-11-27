@@ -1,0 +1,111 @@
+{
+  "rule": "argmin mean validation MSE over tuning seeds; nonfinite = inf; ties -> smaller slope",
+  "tuning_experiment": "smoke_tune",
+  "seeds": {
+    "start": 1000,
+    "count": 2
+  },
+  "slopes": {
+    "S1-abs-L10-W2": 0.6,
+    "S2-abs-L20-W4": 0.2,
+    "S3-abs2d-L20-W4": 0.2
+  },
+  "table": {
+    "S1-abs-L10-W2": [
+      {
+        "slope": 0.05,
+        "mean_val_mse": 0.0893308783415705,
+        "n": 2
+      },
+      {
+        "slope": 0.1,
+        "mean_val_mse": 0.08978387253591791,
+        "n": 2
+      },
+      {
+        "slope": 0.2,
+        "mean_val_mse": 0.08792531974904705,
+        "n": 2
+      },
+      {
+        "slope": 0.3,
+        "mean_val_mse": 0.08833768044405588,
+        "n": 2
+      },
+      {
+        "slope": 0.6,
+        "mean_val_mse": 0.000811407055152813,
+        "n": 2
+      },
+      {
+        "slope": 0.9,
+        "mean_val_mse": 0.02713215032190419,
+        "n": 2
+      }
+    ],
+    "S2-abs-L20-W4": [
+      {
+        "slope": 0.05,
+        "mean_val_mse": 0.00036262193680158816,
+        "n": 2
+      },
+      {
+        "slope": 0.1,
+        "mean_val_mse": 0.00012853088992414996,
+        "n": 2
+      },
+      {
+        "slope": 0.2,
+        "mean_val_mse": 6.145532006485155e-05,
+        "n": 2
+      },
+      {
+        "slope": 0.3,
+        "mean_val_mse": 8.565314374209265e-05,
+        "n": 2
+      },
+      {
+        "slope": 0.6,
+        "mean_val_mse": 9.645756722420629e-05,
+        "n": 2
+      },
+      {
+        "slope": 0.9,
+        "mean_val_mse": 0.06567160527629312,
+        "n": 2
+      }
+    ],
+    "S3-abs2d-L20-W4": [
+      {
+        "slope": 0.05,
+        "mean_val_mse": 0.3772699907422066,
+        "n": 2
+      },
+      {
+        "slope": 0.1,
+        "mean_val_mse": 0.34808406233787537,
+        "n": 2
+      },
+      {
+        "slope": 0.2,
+        "mean_val_mse": 0.16207998245954514,
+        "n": 2
+      },
+      {
+        "slope": 0.3,
+        "mean_val_mse": 0.23458454757928848,
+        "n": 2
+      },
+      {
+        "slope": 0.6,
+        "mean_val_mse": 0.20355667173862457,
+        "n": 2
+      },
+      {
+        "slope": 0.9,
+        "mean_val_mse": 0.46996715664863586,
+        "n": 2
+      }
+    ]
+  }
+}
