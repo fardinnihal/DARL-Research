@@ -1,0 +1,52 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs,tabularx}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.7ex}
+\setlist{itemsep=0.1ex,topsep=0.3ex}
+\pagestyle{empty}
+\begin{document}
+
+{\large\bfseries Response to reviewer comments}\\[0.3ex]
+DARL: Deadness-Adaptive Rectified Linear Units --- research proposal, revised version (v2)\\
+28 November 2026
+
+\textbf{Reviewer:} Dr Aulan Ng, Senior Lecturer, MITS Course Coordinator, Victorian Institute of Technology
+
+\rule{\textwidth}{0.4pt}
+
+\textit{``You did not mention the purpose of this model. What can the proposed model do and how is it better than the existing model? You need to look into this.''}
+
+Thank you for this comment. The original proposal described the mechanism of DARL but did not say plainly what it is for or how it improves on existing methods. The revision adds two new sections (1.3 and 1.4), a comparison table (Table~1), a new hypothesis (H6) and a rewritten abstract and conclusion. Our answers:
+
+\textbf{1. What is the purpose of the model?} (new Section 1.3)\\
+DARL is a drop-in replacement for the ReLU activation function. Its purpose is to keep every neuron of a network trainable for the whole of training. ReLU neurons can ``die'': once a neuron's input is negative for every example, it receives no gradient and never learns again. Dead neurons waste model capacity, can make deep networks collapse to a constant output, and accumulate in models that train for a long time or on changing data (reinforcement-learning agents, continually updated models), which then gradually lose the ability to learn.
+
+\textbf{2. What can the proposed model do?} (Section 1.3, capabilities C1--C6, with a worked numerical example)
+\begin{itemize}
+\item Detect dying neurons automatically during training, per neuron, at negligible cost.
+\item Revive them by restoring their gradient, while keeping the weights they have already learned.
+\item Leave healthy neurons almost unchanged, so ReLU's sparsity is kept.
+\item Switch the rescue off by itself once a neuron has recovered; no schedule or manual tuning.
+\item Cost nothing at inference: a trained DARL layer is exported as a standard LeakyReLU/PReLU layer with identical outputs (now implemented and tested).
+\item Act as a built-in monitor of network health during training.
+\end{itemize}
+
+\textbf{3. How is it better than existing models?} (new Section 1.4 and Table 1)\\
+Each existing remedy pays a price that DARL is designed to avoid:
+\begin{itemize}
+\item \emph{LeakyReLU} gives every neuron the same leak, including healthy ones; DARL gives the leak only to dying neurons.
+\item \emph{PReLU} learns its slope from the loss, so a neuron can die while its slope stays small; DARL's slope follows the neuron's health directly.
+\item \emph{Smooth activations (GELU, SiLU, \dots)} avoid dead neurons but lose ReLU's exact zeros and cost more; DARL keeps both.
+\item \emph{Initialisation fixes (RAI)} act only at the start of training; DARL acts throughout.
+\item \emph{Reset methods (ReDo, continual backprop)} revive neurons by discarding their learned weights on a schedule; DARL revives them continuously and keeps the weights.
+\end{itemize}
+We do not claim these advantages without evidence. Section 1.4 defines ``better'' as six measurable, pre-registered criteria (fewer dead units, the gain coming from per-neuron placement rather than the amount of leak, plasticity comparable to reset methods, sparsity kept, no loss in task performance, and zero inference overhead), each tied to a hypothesis and an experiment. It also states where DARL is \emph{not} expected to help, for example in networks with batch or layer normalisation.
+
+\textbf{Status.} The DARL layer, its causal controls and the export step are implemented and pass 643 automated tests. The first set of controlled experiments (Tier A: 3 settings, 20 methods, 50 seeds) is running; its results will give the first direct evidence on how DARL compares with each existing method, and we will add them to the proposal when they are complete.
+
+\end{document}

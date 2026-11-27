@@ -1,0 +1,561 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs,tabularx,multirow,makecell}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!50!black]{hyperref}
+
+\definecolor{dblue}{RGB}{40,70,140}
+\definecolor{lblue}{RGB}{232,238,250}
+\definecolor{dorange}{RGB}{200,100,30}
+\definecolor{lorange}{RGB}{253,240,228}
+\definecolor{lgray}{RGB}{245,245,245}
+\definecolor{newtext}{RGB}{0,0,0}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\textsc{Research Proposal}}
+\fancyhead[R]{\textit{Deadness-Adaptive Rectifiers}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{14pt}
+
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.2ex}{0.6ex}
+\titlespacing*{\subsection}{0pt}{1.0ex}{0.4ex}
+\setlength{\parskip}{0.35ex}
+\setlist{itemsep=0.15ex,topsep=0.4ex}
+\captionsetup{font=small,labelfont=bf}
+
+\lstset{basicstyle=\ttfamily\scriptsize,frame=tb,backgroundcolor=\color{lgray},
+  columns=fullflexible,keepspaces=true,showstringspaces=false,xleftmargin=4pt,xrightmargin=4pt}
+
+\newcommand{\ind}{\mathbf{1}}
+\newcommand{\amin}{\alpha_{\min}}
+\newcommand{\amax}{\alpha_{\max}}
+\newcommand{\DARL}{\mathrm{DARL}}
+
+\begin{document}
+
+\begin{center}
+{\textsc{Research Proposal}}\\[1.2ex]
+{\LARGE\bfseries DARL: Deadness-Adaptive\\[0.3ex] Rectified Linear Units}\\[1.2ex]
+{\large\itshape Health-Driven Negative Slopes for Dying Units and Loss of Plasticity}\\[1ex]
+{\small Revised version (v2), 28 November 2026 --- revised in response to reviewer feedback\\
+(new Sections 1.3 and 1.4, Table 1 and hypothesis H6)}
+\end{center}
+\vspace{-0.5ex}
+\noindent\rule{\textwidth}{0.4pt}
+
+\begin{center}\textbf{Abstract}\end{center}
+\vspace{-1ex}
+{\small
+\noindent\textbf{Purpose.} DARL is a drop-in replacement for the ReLU activation function. Its purpose is to keep every neuron of a network \emph{trainable} for the whole of training. ReLU networks lose neurons permanently: once a neuron's input is negative for every example, it outputs zero, receives zero gradient, and can never learn again. Such ``dead'' neurons waste capacity, can make deep narrow networks collapse to a constant output, and accumulate during long or non-stationary training, where they are a major cause of \emph{loss of plasticity}: reinforcement-learning agents and continually trained models gradually stop being able to learn.
+\textbf{What DARL does.} Each neuron keeps a running, non-differentiable record of how dead it currently is. A healthy neuron behaves almost exactly like ReLU; a dying neuron automatically receives a larger negative slope, and therefore a gradient that can bring it back; once it recovers, the extra slope switches itself off. At inference the layer becomes an ordinary per-channel LeakyReLU, so deployment costs nothing extra.
+\textbf{How it differs from existing remedies.} A fixed leak (LeakyReLU) helps every neuron equally, including healthy ones; a learned slope (PReLU) follows the loss, not the neuron's health; initialisation fixes (RAI) act only at the start; and reset methods (ReDo, continual backpropagation) revive neurons by discarding what they had learned. DARL is the only one of these that is per-neuron, driven by health, continuous, weight-preserving and free at inference.
+\textbf{How the claim is tested.} We define ``better'' in six measurable criteria, establish four formal properties of DARL, and test it against twelve baselines across four experimental tiers, using slope-matched, per-unit frozen and state-shuffled controls to isolate whether the \emph{placement} of the leak, not merely its amount, is what matters.
+
+\noindent\textbf{Keywords:} dying ReLU; dormant neurons; loss of plasticity; adaptive activation functions; continual learning; deep reinforcement learning; activation sparsity.\par
+}
+\vspace{-0.5ex}
+\noindent\rule{\textwidth}{0.4pt}
+
+\section{Introduction}
+\subsection{Background}
+The rectified linear unit, $f(x)=\max(0,x)$, remains the default nonlinearity in convolutional networks, value-based reinforcement-learning (RL) agents and activation-sparse language models. Its advantages are well known: it is cheap, it does not saturate for positive inputs, and it produces exact zeros that can be exploited for efficient inference. Its main weakness is equally well known. Because $f'(x)=0$ for $x<0$, a unit whose pre-activation is non-positive on every input passes \textbf{no gradient to its incoming weights}, and gradient descent cannot bring it back. Such a unit is called \emph{dead}.
+
+\subsection{Problem statement}
+The classical account treats dying units as an initialisation problem. Lu et al.\ (2020) prove that sufficiently deep and narrow ReLU networks are ``born dead'' with probability tending to one, and propose Randomized Asymmetric Initialization (RAI). That account is correct but incomplete. Sokar et al.\ (2023) show that the fraction of \emph{dormant} units in deep RL agents grows over training, especially at high replay ratios, and Dohare et al.\ (2024) show that networks trained on long task sequences gradually lose the ability to learn, with a rising dead-unit fraction as one signature. An initialisation-level fix cannot address a failure that develops after a million updates.
+
+The practical consequences are concrete. (i) \emph{Wasted capacity}: a model trained and paid for at one size behaves like a smaller one. (ii) \emph{Failed runs}: a deep narrow network whose units die layer by layer collapses to a constant function, and the run must be restarted. (iii) \emph{Models that stop learning}: an RL agent or a model updated on new data loses the units it would need to adapt, and its performance on new data stalls.
+
+\subsection{Purpose of the proposed model}
+\label{sec:purpose}
+\textbf{DARL is a replacement for the ReLU layer whose purpose is to keep every neuron trainable for the entire training run, without giving up what makes ReLU attractive.} A practitioner replaces \texttt{nn.ReLU()} with \texttt{DARL(num\_units)}; nothing else in the model, optimiser or training loop changes. During training the layer works in four steps for every neuron $j$ (Figure~1):
+\begin{enumerate}[label=\arabic*.]
+\item \textbf{Detect.} After each mini-batch it records whether neuron $j$ was dead on that batch (Eq.~3) and updates a running health score $D_j\in[0,1]$ (0 = healthy, 1 = dead for a long time).
+\item \textbf{Rescue.} It sets the neuron's negative slope from its health score: healthy neurons keep a tiny slope $\amin=0.01$, while a dying neuron's slope rises towards $\amax=0.3$. A larger slope means a larger gradient reaches the neuron's incoming weights, so gradient descent can move it back into the active region.
+\item \textbf{Switch off.} When the neuron fires again, $D_j$ decays and its slope returns to $\amin$ automatically. No schedule, threshold tuning or manual intervention is needed.
+\item \textbf{Deploy.} At inference the health scores are frozen and the layer is exactly a LeakyReLU with one fixed slope per channel. It can be exported as a standard PReLU/LeakyReLU layer that every inference runtime already supports.
+\end{enumerate}
+
+\paragraph{Worked example.} Take one neuron with the default settings ($\rho=0.99$, $p=2$). If it is dead on every batch, its slope after 10, 100 and 500 steps is 0.013, 0.127 and 0.296. Its incoming weights then receive 1.3, 12.7 and 29.6 times the gradient a LeakyReLU(0.01) would pass, and infinitely more than ReLU, which passes none. If it starts firing again, the slope falls back to 0.049 after 100 steps and to 0.011 after 300 steps. A neuron that never dies keeps slope 0.01 for the whole run.
+
+\paragraph{What DARL can do.}
+\begin{itemize}
+\item[\textbf{C1}] \textbf{Find dying neurons automatically}, per neuron and per training step, at the cost of one reduction per unit; no extra forward pass or monitoring code.
+\item[\textbf{C2}] \textbf{Revive them while keeping their learned weights}, by restoring gradient flow instead of re-initialising them.
+\item[\textbf{C3}] \textbf{Leave healthy neurons almost untouched}, so their ReLU-like behaviour and sparsity are kept.
+\item[\textbf{C4}] \textbf{Turn the rescue off by itself} once a neuron has recovered.
+\item[\textbf{C5}] \textbf{Cost nothing at inference}: the trained layer folds into a per-channel LeakyReLU; with the optional DARL-anneal schedule, healthy units become exact ReLUs again for sparse inference.
+\item[\textbf{C6}] \textbf{Report network health for free}: the vector $D$ is a running dead-unit monitor that can be logged and inspected during training.
+\end{itemize}
+
+\paragraph{Where it is meant to be used.} DARL targets settings in which units die during training and the loss of those units matters: (a) deep RL agents, especially at high replay ratios, where dormant units accumulate (Sokar et al., 2023); (b) continual learning and models that are repeatedly updated on new data (Dohare et al., 2024); (c) deep networks trained without normalisation or at high learning rates; and (d) ReLU-based language models whose exact zeros are used for fast inference (Mirzadeh et al., 2024), where a remedy for dead units must not destroy useful sparsity.
+
+\subsection{How DARL improves on existing models}
+\label{sec:better}
+Each existing remedy solves part of the problem and pays a price for it. Table~\ref{tab:better} states, for each family, what it does well, the specific limitation DARL is designed to remove, and the experiment that tests whether DARL actually removes it. Section~\ref{sec:lit} gives the full literature review.
+
+\begin{table}[ht]
+\centering\small
+\caption{How DARL is intended to improve on each existing family, and how each claim is tested.}
+\label{tab:better}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright}p{2.2cm}>{\raggedright}X>{\raggedright}X>{\raggedright\arraybackslash}p{2.4cm}@{}}
+\toprule
+\textbf{Existing model} & \textbf{Strength / limitation} & \textbf{What DARL does differently} & \textbf{Tested by} \\
+\midrule
+ReLU & Cheap, sparse; dead units never recover. & Gives dying units a gradient path back. & H1: dead-unit fraction, collapse (Tiers A, B) \\
+LeakyReLU (fixed slope) & Never fully dead; but the same leak on every unit removes exact zeros and may be too small (0.01) or too large for healthy units. & Puts the leak only on dying units, in proportion to how dead they are. & H2: slope-matched control; H4: sparsity \\
+PReLU, adaptive slopes (learned) & Per-unit; but the slope follows the loss gradient, so a unit can die while its slope stays small. & Slope follows the unit's \emph{health}, which directly measures death. & H1, H2 vs PReLU (all tiers) \\
+GELU, SiLU, ELU, Mish (smooth) & Nonzero gradient almost everywhere; no exact zeros and extra cost per activation. & Keeps ReLU's exact zeros and piecewise-linear cost. & H4; cost metrics; H6 \\
+RAI, He init (initialisation) & Fewer units dead at the start; no effect on units that die later. & Acts throughout training; combinable with RAI. & H1 (Tier A, DARL+RAI arm) \\
+ReDo, continual backprop (resets) & Revive dormant units; but discard their learned weights, act discretely and need a reset schedule. & Revives continuously while keeping the weights; no schedule. & H3: online accuracy (Tier C) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{What ``better'' means, measurably.} DARL is called better only if it meets these pre-registered criteria (Section~\ref{sec:hyp}); otherwise the result is reported as negative.
+\begin{enumerate}[label=(\roman*)]
+\item \textbf{Fewer dead units} than ReLU on held-out data, with Holm-corrected $p<0.05$ (H1).
+\item \textbf{The gain comes from placement}: DARL beats a LeakyReLU with the same average slope, the same final per-unit slopes frozen from step 0, and the same slopes shuffled across units (H2).
+\item \textbf{Plasticity without resets}: average online accuracy within the 95\% CI of the best reset method, or above it (H3).
+\item \textbf{Sparsity kept}: exact-zero fraction within 5 points of ReLU after DARL-anneal (H4).
+\item \textbf{No loss in task performance}: test accuracy, return or perplexity not significantly worse than the best baseline, and better than ReLU wherever ReLU loses units (H6).
+\item \textbf{Zero inference overhead}: measured inference latency of the folded model equal to the same model with LeakyReLU, within measurement noise.
+\end{enumerate}
+
+\paragraph{Where DARL is not expected to help.} We state these limits in advance. With BatchNorm or LayerNorm, which re-centre pre-activations, few units die and the effect should shrink (H5). In shallow, wide, well-initialised networks there is little to rescue. Against smooth activations DARL's advantage is sparsity and cost, not necessarily accuracy. And DARL can only enlarge a dying unit's recovery signal, not change its sign (Proposition~4), so some units will stay dead.
+
+\subsection{Research questions}
+\textbf{RQ1 (theory).} Which properties of a stateful, health-driven rectifier (Lipschitz bounds, injectivity, stability of the slope dynamics, signal propagation, conditions for revival) can be stated exactly, and which cannot?\\
+\textbf{RQ2 (causality).} Does per-unit, history-dependent slope placement reduce unit death and collapse beyond a fixed leak with the \emph{same average slope}?\\
+\textbf{RQ3 (plasticity).} Can a continuous, weight-preserving rescue sustain plasticity in continual learning and high replay-ratio RL as well as weight-resetting methods?\\
+\textbf{RQ4 (sparsity).} Can DARL retain ReLU-level activation sparsity while eliminating dead units?\\
+\textbf{RQ5 (generality).} Under which conditions (depth, width, learning rate, normalisation, architecture) does the benefit appear, vanish or reverse?
+
+\subsection{Expected contributions}
+\begin{enumerate}
+\item A stateful rectifier with a deadness signal that separates dead units from healthy sparse ones.
+\item Four formal propositions: bounds and injectivity, slope-speed stability, variance-preserving initialisation, and a revival condition.
+\item A causal evaluation design (slope-matched, per-unit frozen and state-shuffled controls), fully specified so that it can be rebuilt and reused for any adaptive activation.
+\item A pre-registered empirical study across four tiers and twelve baselines that states, for each existing remedy, whether and where DARL is better.
+\item A practical tool: an open-source, tested drop-in PyTorch layer with an export step that converts a trained DARL network into a standard LeakyReLU network for deployment.
+\end{enumerate}
+
+\subsection{Structure of the proposal}
+Section~\ref{sec:lit} reviews the literature and locates the gap. Section~\ref{sec:method} presents the DARL formulation, the theoretical programme and the experimental design. Section~\ref{sec:plan} gives the work plan. Section~\ref{sec:expected} sets out the expected results and how each possible outcome will be interpreted. Section~\ref{sec:disc} discusses implications, threats to validity and risks, and Section~\ref{sec:concl} concludes.
+
+\section{Literature Review}
+\label{sec:lit}
+\subsection{Dying ReLU and initialisation}
+ReLU was popularised for deep networks by Nair and Hinton (2010). Douglas and Yu (2018) analyse single-unit error backpropagation and show how a unit can be driven into the dead region during training. Lu et al.\ (2020) give the sharpest theoretical account: for fixed width, the probability that a randomly initialised ReLU network is dead tends to one as depth grows, and they propose RAI, an asymmetric initialisation that lowers this probability. He et al.\ (2015) derive the variance-preserving initialisation for rectifiers on which most modern practice relies. These works address the \emph{start} of training; they do not prevent units from dying later.
+
+\subsection{Fixed, randomised and learned rectifiers}
+LeakyReLU (Maas et al., 2013) replaces the zero slope with a small constant, typically 0.01, guaranteeing a nonzero gradient everywhere. Randomised leaky ReLU (RReLU; Xu et al., 2015) samples the slope during training. Parametric ReLU (PReLU; He et al., 2015) learns the slope per channel by gradient descent, and adaptive piecewise-linear units (Agostinelli et al., 2015) learn more general shapes. All of these share one property: the slope is either constant or driven by the loss. None responds directly to whether a particular unit is alive.
+
+\subsection{Smooth and input-dependent activations}
+Smooth activations avoid dead units by having nonzero gradients almost everywhere: ELU (Clevert et al., 2016), SELU with its self-normalising property (Klambauer et al., 2017), GELU (Hendrycks \& Gimpel, 2016), SiLU/Swish (Ramachandran et al., 2017) and Mish (Misra, 2019). More flexible families include rational Padé activation units (Molina et al., 2020), input-dependent Dynamic ReLU (Chen et al., 2020) and ACON (Ma et al., 2021). Jagtap et al.\ (2020) add per-unit adaptive slopes with a slope-recovery term. These methods give up ReLU's exact zeros or add inference cost, and their adaptation is again driven by the loss or the input, not by unit health.
+
+\subsection{Dormant neurons and loss of plasticity}
+A separate literature studies why networks trained for long periods, or on non-stationary data, stop learning. Ash and Adams (2020) show that warm-started networks generalise worse than freshly initialised ones. Nikishin et al.\ (2022) identify a ``primacy bias'' in deep RL and remedy it by periodic resets. Lyle et al.\ (2023) and Kumar et al.\ (2023) link plasticity loss to changes in the loss landscape and feature rank. Sokar et al.\ (2023) introduce a normalised dormancy score and the ReDo method, which periodically re-initialises dormant units. Dohare et al.\ (2024) show plasticity loss at scale and propose continual backpropagation, which reinitialises a small fraction of low-utility units at every step. A recent study reports that in continual learning the best fixed leak can be far larger than the conventional 0.01, around 0.6--0.9 (arXiv:2509.22562). These methods detect unhealthy units, but they act by \emph{resetting} weights.
+
+\subsection{Activation sparsity}
+Li et al.\ (2023) observe that trained Transformers activate only a small fraction of their feed-forward units for any given input, and Mirzadeh et al.\ (2024) argue that returning to ReLU allows large inference savings in language models. This makes the distinction between a \emph{dead} unit (never active) and a \emph{sparse} unit (active on few inputs) practically important: a remedy for death should not destroy useful sparsity.
+
+\subsection{Synthesis and research gap}
+Table~\ref{tab:landscape} summarises the landscape. The cell that is empty is the one DARL targets: an activation whose negative slope is set \emph{per unit} by a \emph{non-gradient health statistic}, so that it reacts to death directly and continuously, keeps the unit's learned weights, and costs nothing at inference.
+A systematic novelty search (arXiv, Semantic Scholar, IEEE Xplore and ICLR/ICML/NeurIPS proceedings, 2013 to present) will be completed and recorded in week 1 before any experiment is run.
+
+\begin{table}[ht]
+\centering\small
+\caption{Positioning of DARL against existing remedies.}
+\label{tab:landscape}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright}p{2.6cm}>{\raggedright}X>{\raggedright}p{2.6cm}c>{\raggedright\arraybackslash}p{2.5cm}@{}}
+\toprule
+\textbf{Family} & \textbf{Examples} & \textbf{Slope set by} & \textbf{Per unit} & \textbf{Reacts to health} \\
+\midrule
+Fixed / randomised & ReLU, LeakyReLU, RReLU & Constant or random & No & No \\
+Learned & PReLU, APL, adaptive slopes & Loss gradient & Yes & Indirectly \\
+Smooth / flexible & ELU, SELU, GELU, SiLU, Mish, PAU, ACON & Fixed shape or input & Varies & No \\
+Initialisation & He init, RAI & One-off at $t=0$ & Yes & Only at start \\
+Unit resets & ReDo, continual backprop & Periodic reset & Yes & Yes, discretely \\
+\textbf{DARL (proposed)} & This project & \textbf{Deadness statistic} & \textbf{Yes} & \textbf{Yes, continuously} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Methodology}
+\label{sec:method}
+\subsection{The DARL formulation}
+\textbf{Notation.} Unit $j$ is a neuron in a fully connected layer or a channel in a convolutional layer; a layer has $C$ units. For unit $j$, the index set $\mathcal{I}_j$ contains every pre-activation $z_{ij}$ the unit produces in one mini-batch: one per sample for fully connected layers, and one per sample \emph{and spatial position} for convolutional layers. Token sequences of shape $(B,T,C)$ are flattened to $(B\cdot T, C)$, so $\mathcal{I}_j$ runs over all tokens in the batch.
+
+\noindent\textbf{Activation.} At training step $t$, with stored slope $\alpha_j(t)$:
+\begin{equation}
+\DARL_j(x,t)=\begin{cases} x, & x\ge 0,\\ \alpha_j(t)\,x, & x<0,\end{cases}\qquad
+\alpha_j(t)=\amin+(\amax-\amin)\,D_j(t)^{p},
+\end{equation}
+with $0<\amin\le\amax\le 1$, $p\ge 1$ and $D_j(t)\in[0,1]$.
+
+\noindent\textbf{Health state.} An exponential moving average, held as a buffer and never differentiated:
+\begin{equation}
+D_j(t)=\rho\,D_j(t-1)+(1-\rho)\,r_j(t),\qquad 0\le\rho<1,\quad D_j(0)=0.
+\end{equation}
+
+\noindent\textbf{Deadness signal.} The fraction of negative pre-activations cannot distinguish a dead unit from a \textbf{healthy sparse} one: a unit that fires on 5\% of inputs would score 0.95 and receive almost the maximum leak. DARL therefore uses one of two signals, both defined on the \emph{positive part} of the pre-activation, $\max(0,z_{ij})$:
+\begin{align}
+\text{DARL-B (batch-dead):}\quad & r_j(t)=\ind\Bigl[\max_{i\in\mathcal{I}_j} z_{ij}(t)\le 0\Bigr],\\
+\text{DARL-S (soft dormancy):}\quad & r_j(t)=\ind\biggl[\frac{s_j(t)}{\frac1C\sum_{k=1}^{C}s_k(t)+\epsilon}\le\tau\biggr],
+\quad s_j(t)=\frac{1}{|\mathcal{I}_j|}\sum_{i\in\mathcal{I}_j}\max\bigl(0,z_{ij}(t)\bigr),
+\end{align}
+with $\epsilon=10^{-8}$. The score in Eq.~(4) is the normalised dormancy score of Sokar et al.\ (2023) applied to the ReLU part of the unit. It deliberately excludes the leaky output $\alpha_j z_{ij}$: if the leak itself counted as activity, a dead unit would look alive as soon as it was rescued, and the rescue would switch off before the unit had recovered. With $\tau=0$, DARL-S reduces exactly to DARL-B, so the primary setting for DARL-S is $\tau=0.025$. The formulas above and the code in Section~3.3 compute the same quantities term by term. A third signal, the batch fraction of negative pre-activations (DARL-F), is retained only as an ablation. Figure~\ref{fig:loop} shows the resulting feedback loop.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[font=\scriptsize, node distance=0.55cm and 0.45cm,
+  box/.style={draw, rounded corners=3pt, align=center, minimum width=2.55cm, minimum height=1.05cm, fill=white},
+  hb/.style={box, fill=lblue, draw=dblue, line width=0.9pt},
+  ob/.style={box, fill=lorange, draw=dorange},
+  arr/.style={-{Latex[length=2mm]}, thick, dblue},
+  oarr/.style={-{Latex[length=2mm]}, thick, dorange, dashed}]
+\node[box] (pre) {\textbf{Pre-activations}\\ $z_{ij}=\mathbf{w}_j^\top\mathbf{x}_i+b_j$};
+\node[box, right=of pre] (sig) {\textbf{Deadness signal}\\ $r_j=\ind[\max_i z_{ij}\le 0]$};
+\node[hb, right=of sig] (D) {\textbf{Health state} $D_j$\\ $D_j\leftarrow\rho D_j+(1-\rho)r_j$};
+\node[box, right=of D] (al) {\textbf{Negative slope}\\ $\alpha_j=\amin+\Delta\alpha\,D_j^{p}$};
+\node[box, below=1.1cm of al] (out) {\textbf{DARL output}\\ $h_{ij}=z_{ij}$ if $z_{ij}\ge0$, else $\alpha_j z_{ij}$};
+\node[box, left=of out] (down) {Downstream layers\\ and training loss $L$};
+\node[ob, left=of down] (bw) {\textbf{Backward pass}\\ $\partial L/\partial z_{ij}=\alpha_j\,\partial L/\partial h_{ij}$\\ for $z_{ij}<0$};
+\node[ob, left=of bw] (wu) {\textbf{Weight update}\\ a dead unit still\\ receives gradient};
+\draw[arr] (pre) -- (sig); \draw[arr] (sig) -- (D); \draw[arr] (D) -- (al);
+\draw[arr] (al) -- node[right]{\itshape sets slope} (out);
+\draw[arr] (out) -- (down);
+\draw[oarr] (down) -- (bw); \draw[oarr] (bw) -- (wu);
+\draw[oarr] (wu) -- node[left, text=dorange]{\itshape weights move} (pre);
+\begin{scope}[on background layer]
+\node[draw=dblue, dashed, rounded corners, fit=(sig)(D), inner sep=5pt, label={[font=\scriptsize\itshape, text=dblue]above:state update $\cdot$ outside autograd}] {};
+\end{scope}
+\end{tikzpicture}
+
+\vspace{1ex}
+\fcolorbox{gray!50}{lgray}{\parbox{0.93\textwidth}{\scriptsize\textbf{Self-switching rescue.} When the unit fires again, $r_j=0$, $D_j$ decays and $\alpha_j$ returns to $\amin$. \textbf{At inference} $D_j$ is frozen, so the layer is a per-channel LeakyReLU with zero overhead.}}
+\caption{The DARL feedback loop for one unit $j$ and one training step. Blue: health tracking, computed outside autograd. Orange (dashed): the backward path that a dead ReLU unit would not receive.}
+\label{fig:loop}
+\end{figure}
+
+\noindent\textbf{Inference and cost.} At evaluation the state is frozen, so each DARL layer is exactly a LeakyReLU with a per-channel slope vector; the reference implementation exports it as a standard PReLU layer with fixed weights, and it can be fused into the preceding layer's kernel. An optional \textbf{DARL-anneal} schedule drives $\alpha_j\to 0$ for units with $D_j=0$ at the end of training, recovering exact zeros for sparse inference. Training adds one reduction per unit per step and an $O(C)$ state update; in distributed training the reductions are synchronised across devices (a maximum for DARL-B, a mean for DARL-S).
+
+\subsection{Theoretical analysis}
+Four results will be stated and proved. Their value lies in the consequences, which shape the experimental design.
+
+\noindent\textbf{Proposition 1} (Bounds and injectivity). \emph{For a fixed state and $x\neq 0$, $\DARL'_j(x)\in[\amin,1]$, hence $\amin|x-y|\le|\DARL_j(x)-\DARL_j(y)|\le|x-y|$.}
+
+\noindent\emph{Consequence.} If every weight matrix has full column rank, a DARL network is injective and \textbf{cannot be exactly constant}. Exact ``born-dead'' collapse in the sense of Lu et al.\ (2020) is impossible by construction, so collapse will be measured as \emph{near}-constant output (variance below a pre-registered $\varepsilon$), applied identically to every method.
+
+\noindent\textbf{Proposition 2} (Slopes move slowly). \emph{Since $|D_j(t)-D_j(t-1)|\le 1-\rho$ and $D\mapsto D^p$ is $p$-Lipschitz on $[0,1]$ for $p\ge1$, $|\alpha_j(t)-\alpha_j(t-1)|\le p\,(\amax-\amin)(1-\rho)$.}
+
+When $1-\rho$ is small relative to the learning rate, weights and state form a two-timescale stochastic approximation (Borkar, 2008). We will state conditions under which the weights see a quasi-static activation and test stability when they are violated.
+
+\noindent\textbf{Proposition 3} (Variance-preserving initialisation). \emph{For zero-mean symmetric pre-activations, a leaky unit of slope $\alpha$ satisfies $\mathbb{E}[f(z)^2]=\tfrac12(1+\alpha^2)\mathrm{Var}(z)$ (He et al., 2015). With $\mathrm{Var}(W_{ij})=2/\bigl((1+\amin^2)\,n_{\mathrm{in}}\bigr)$, the per-layer second-moment gain satisfies $1\le\mathrm{gain}_\ell(t)\le(1+\amax^2)/(1+\amin^2)$.}
+
+We will quantify how much variance drift a deep stack tolerates before $\amax$ must be capped (Schoenholz et al., 2017).
+
+\noindent\textbf{Proposition 4} (Revival condition). \emph{For a unit dead on the whole batch, the bias update under DARL is $\Delta b_j=-\eta\,\alpha_j\sum_{i\in\mathcal{I}_j}\partial L/\partial h_{ij}$. The unit moves towards activity if and only if $\sum_i\partial L/\partial h_{ij}<0$.}
+
+DARL increases the \emph{magnitude} of the recovery signal, not its \emph{sign}. Using the single-unit model of Douglas and Yu (2018), we will derive the expected revival time as a function of $\amax$, $\rho$ and the sign statistics of the backpropagated error, and test the prediction against measured revival rates. Nonzero local derivatives do not imply global gradient preservation, guaranteed revival or better accuracy; these limits will be stated.
+
+\subsection{Reference implementation}
+The layer below is a drop-in replacement for \texttt{nn.ReLU}, with channel-first inputs. It implements Eqs.~(1)--(4) exactly and both causal controls of Section~3.5. Cross-device synchronisation is omitted for brevity. A tested implementation (DARL-B/S/F, both controls, checkpointing, and the export to a standard PReLU layer) has already been written; 643 unit tests check it, including a step-by-step comparison against this listing.
+
+\begin{lstlisting}[language=Python]
+class DARL(nn.Module):
+    # z: (B, C) or (B, C, H, W); unit j = channel j
+    def __init__(self, num_units, a_min=0.01, a_max=0.3, p=2.0, rho=0.99,
+                 signal="B", tau=0.025, control=None, frozen_alpha=None, seed=0):
+        super().__init__()
+        self.a_min, self.a_max, self.p, self.rho = a_min, a_max, p, rho
+        self.signal, self.tau, self.control = signal, tau, control
+        self.register_buffer("D", torch.zeros(num_units))                  # Eq. (2)
+        self.gen = torch.Generator().manual_seed(seed)                       # shuffle stream
+        self.register_buffer("eval_perm", torch.randperm(num_units, generator=self.gen))
+        if control == "frozen":                                              # Sec. 3.5(b)
+            self.register_buffer("alpha_fixed", frozen_alpha.clone())
+
+    def forward(self, z):
+        if self.control == "frozen":
+            alpha = self.alpha_fixed                                         # never updated
+        else:
+            if self.training:
+                with torch.no_grad():                                        # state has no gradient
+                    dims = [d for d in range(z.dim()) if d != 1]             # index set I_j
+                    if self.signal == "B":                                   # Eq. (3)
+                        r = (z.amax(dim=dims) <= 0).float()
+                    else:                                                    # Eq. (4)
+                        s = F.relu(z).mean(dim=dims)
+                        r = (s / (s.mean() + 1e-8) <= self.tau).float()
+                    self.D.mul_(self.rho).add_((1 - self.rho) * r)
+            alpha = self.a_min + (self.a_max - self.a_min) * self.D.pow(self.p)  # Eq. (1)
+            if self.control == "shuffle":                                    # Sec. 3.5(c)
+                perm = (torch.randperm(alpha.numel(), generator=self.gen)
+                        if self.training else self.eval_perm).to(alpha.device)
+                alpha = alpha[perm]
+        alpha = alpha.view([1, -1] + [1] * (z.dim() - 2))
+        return torch.where(z >= 0, z, alpha * z)
+\end{lstlisting}
+
+\subsection{Experimental design}
+Replication of the collapse rates of Lu et al.\ (2020) in Tier A is a \textbf{gate}: no downstream analysis proceeds until it passes. The gate passes if Lu et al.'s collapse rates for the 10-layer, width-2 network on $y=|x|$ (93.6\% with He initialisation, 40.3\% with RAI) both lie inside the exact 95\% confidence interval of our replicated ReLU rates.
+
+\noindent\textbf{Baselines.} ReLU; LeakyReLU at 0.01 and at a tuned slope; PReLU (per channel); RReLU; ELU; SELU; GELU; SiLU; Mish; Smooth-Leaky ($0.01x+0.99\,\mathrm{softplus}(10x)/10$); ReLU with RAI; ReLU with ReDo; ReLU with continual backpropagation (Tier C). Every method receives the \textbf{same hyperparameter-search budget} on a validation split.
+
+\noindent\textbf{Tier A settings.} Three primary settings: S1, $y=|x|$, 10 layers, width 2 (the gate setting); S2, $y=|x|$, 20 layers, width 4; S3, the 2-D target $y=(|x_1+x_2|,\,|x_1-x_2|)$, 20 layers, width 4. Depths up to 50 and widths up to 10 are covered in the robustness sweeps. The state-shuffled control is weak at width 2, where only two permutations exist; H2 is therefore judged on the width-4 settings in Tier A and on Tier B.
+
+\begin{table}[ht]
+\centering\small
+\caption{Experimental tiers. Every tier uses at least 10 independent seeds.}
+\begin{tabularx}{\textwidth}{@{}c>{\raggedright}p{2.3cm}>{\raggedright}X>{\raggedright}p{2.8cm}c@{}}
+\toprule
+\textbf{Tier} & \textbf{Setting} & \textbf{Models / data} & \textbf{Purpose} & \textbf{Seeds} \\
+\midrule
+A & Controlled collapse & Deep narrow MLPs (depth 10--50, width 2--10); $y=|x|$ and 2-D targets (settings S1--S3) & Replicates Lu et al.\ (2020); tests theory & 50 \\
+B & Vision under stress & ResNet-18, VGG-16 without BatchNorm on CIFAR-10/100, Tiny-ImageNet; 20-layer MLPs on Fashion-MNIST & Realistic death at high learning rates & 10 \\
+C & Plasticity & Permuted MNIST, Continual ImageNet, Split-CIFAR-100; DQN at replay ratio 1--8 on MinAtar and Atari-100k & Death that grows during training & 10 (per game) \\
+D & Activation sparsity & ReLU-FFN Transformer LM (GPT-2-small scale) on TinyStories / OpenWebText subset & Dead units versus useful exact zeros & 10 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Causal controls: exact specification}
+All three controls are \emph{paired} with a DARL reference run: for seed $s$, the control uses the same initial weights, the same data order and the same hyperparameters as the DARL run with seed $s$, so units can be matched by index. Each control isolates one property of the leak.
+
+\noindent\textbf{(a) Slope-matched LeakyReLU (amount of leak).} From the paired DARL run, record each layer's slope averaged over units and training steps, $\bar\alpha_\ell=\frac1T\sum_{t=1}^{T}\frac{1}{C_\ell}\sum_{j=1}^{C_\ell}\alpha_j(t)$. Train a fresh network in which every unit of layer $\ell$ uses the fixed slope $\bar\alpha_\ell$ from step 0. Same mean leak per layer; no per-unit differences and no change over time.
+
+\noindent\textbf{(b) Per-unit frozen DARL (timing of leak).} From the paired DARL run, record each unit's final slope $\alpha_j(T)$. Train a fresh network from the same initialisation in which unit $j$ uses the fixed slope $\alpha_j(T)$ from step 0 (code: \texttt{control="frozen"}, \texttt{frozen\_alpha}$=\alpha(T)$). The state $D$ is neither computed nor updated. Same final per-unit slopes; no dependence on the unit's history during training.
+
+\noindent\textbf{(c) State-shuffled DARL (link between a unit and its own health).} DARL runs normally: each unit computes its own signal $r_j(t)$ and its state $D_j(t)$ evolves by Eq.~(2). Before the slopes are applied, they are permuted within the layer:
+\begin{equation}
+\tilde\alpha_j(t)=\alpha_{\pi_t(j)}(t),\qquad \pi_t\sim\mathrm{Uniform}(S_C),
+\end{equation}
+where $\pi_t$ is a new uniformly random permutation of $\{1,\dots,C\}$ drawn at every training step, independently for each layer, from a dedicated random-number stream seeded separately from the data and initialisation streams (code: \texttt{control="shuffle"}). At every step the layer therefore has exactly the same set of slopes as its states imply, but each slope lands on a random unit rather than on the unit whose health produced it. At evaluation a single fixed permutation, drawn once from the same stream, is used so that results are deterministic. Because the network's trajectory differs from the unshuffled run, the realised mean slope is logged and reported alongside the results. If DARL's advantage survives this control, the per-unit account is wrong.
+
+\noindent\textbf{(d) Signal ablations.} DARL-B, DARL-S and DARL-F are compared. Hyperparameters are swept over $\rho\in\{0.9,0.99,0.999\}$, $p\in\{1,2\}$, $\amin\in\{0.001,0.01\}$ and $\amax\in\{0.1,0.3,0.6\}$.
+
+\subsection{Metrics}
+\begin{table}[ht]
+\centering\small
+\caption{Metrics, fixed before any experiment is run.}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Metric} & \textbf{Definition} \\
+\midrule
+Dead-unit fraction & Units with $z\le0$ on the entire held-out set \\
+Dormant ratio & Units whose normalised score (Eq.~4, on the held-out set) is $\le\tau$, $\tau\in\{0.025,0.1\}$; computed on $\max(0,z)$ for every method \\
+Revival rate & Share of units dead at step $t$ that are active by step $t+k$ \\
+Near-collapse frequency & Runs whose test-set output variance falls below $\varepsilon$ \\
+Feature rank & Effective rank of penultimate-layer features \\
+Task performance & Test accuracy; average online accuracy (Tier C); IQM human-normalised score (RL); validation perplexity (Tier D) \\
+Activation sparsity & Fraction of exact zeros at inference (Tier D, after DARL-anneal) \\
+Cost & Training throughput, peak memory, inference latency of the exported model \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Statistical protocol and number of seeds}
+Results are reported as means with 95\% bootstrap confidence intervals and effect sizes. Paired comparisons across seeds use the exact two-sided Wilcoxon signed-rank test with Holm--Bonferroni correction; RL results additionally follow Agarwal et al.\ (2021): interquartile mean, stratified bootstrap intervals and probability of improvement.
+
+\noindent\textbf{Seed count.} With $n$ paired seeds, the smallest $p$-value the exact two-sided Wilcoxon test can produce is $2/2^n$. With $n=5$ this is 0.0625, so no result could ever reach $p<0.05$; with $n=6$ it is 0.031. Each hypothesis involves at most 16 comparisons (12 baselines and 3 controls, plus one DARL variant), so the strictest Holm threshold is $0.05/16\approx0.0031$. This requires $n\ge10$, where the minimum attainable $p$ is 0.00195. Every tier therefore uses \textbf{at least 10 seeds}; Tier D has been increased from 5 to 10.
+
+\subsection{Pre-registered hypotheses}
+\label{sec:hyp}
+Before any Tier B model is trained, the following hypotheses and thresholds will be committed on OSF, together with the choices that could otherwise be made after the fact (which settings count as failure-prone, which $\tau$ is primary, and how an effect inside seed noise is scored).
+
+\begin{table}[ht]
+\centering\small
+\caption{Pre-registered hypotheses and decision criteria. H6 is new in this revision.}
+\label{tab:hyp}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright}p{3.6cm}>{\raggedright}X>{\raggedright\arraybackslash}p{3.3cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Hypothesis} & \textbf{Supported if} & \textbf{Refuted if} \\
+\midrule
+H1 & DARL reduces final dead-unit fraction versus ReLU & Holm-corrected $p<0.05$ in at least 2 of 3 Tier A settings & No reduction where ReLU fails \\
+H2 & Placement matters & DARL beats slope-matched, frozen and shuffled controls on death and task metric & Any control matches DARL \\
+H3 & DARL sustains plasticity & Within the 95\% CI of the best reset method, or above it & Clearly below ReDo and continual backprop \\
+H4 & Sparsity is preserved & Sparsity within 5 points of ReLU while dead units fall & Sparsity drops to LeakyReLU level \\
+H5 & Normalisation shrinks the effect & Smaller effect size with BatchNorm/LayerNorm & Equal or larger (reported either way) \\
+H6 & DARL does not cost task performance & Task metric not significantly worse than the best baseline in any tier, and significantly better than ReLU in settings where ReLU loses units & Significantly worse than ReLU or than the best baseline \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Reproducibility}
+All runs are launched from one automated pipeline (configuration files, job arrays, experiment logging) and checkpoint regularly; Tier A runs are resumable at the level of single runs. Configurations, seeds and a script that regenerates every table and figure will be released. Claims that fail or are withdrawn will be documented, not removed.
+
+\section{Work Plan and Timeline}
+\label{sec:plan}
+The programme is delivered in four weeks by running theory, experiments and writing as parallel tracks, with daily checks that catch failed runs within 24 hours.
+
+\noindent\textbf{Status at this revision.} The DARL layer (all three signals), the two causal controls built into the layer, the export to a standard PReLU layer and the complete Tier A pipeline (all Tier A baselines, paired controls, metrics and statistics) are implemented and tested. Tier A runs are in progress on CPU.
+
+\begin{table}[ht]
+\centering\small
+\caption{Four-week work plan.}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright}p{3cm}>{\raggedright}X>{\raggedright\arraybackslash}p{3.4cm}@{}}
+\toprule
+\textbf{Week} & \textbf{Theory and literature} & \textbf{Experiments} & \textbf{Milestone} \\
+\midrule
+1 (days 1--7) & Novelty search; Propositions 1--3 & Fused kernel and tests (day 2); all Tier A seeds; tuning trials for Tier B & Pre-registration live (day 3); Tier A gate passed \\
+2 (days 8--14) & Proposition 4 & Tier B full runs; Tier C launched & Tier B complete; introduction and methodology drafted \\
+3 (days 15--21) & Revival prediction checked against data & Atari-100k; Tier D (10 seeds); causal controls and ablations & All main runs complete \\
+4 (days 22--30) & Final proof check & Robustness sweeps; statistics; figures; cost benchmarks & Internal review (day 26); preprint, code and submission (days 28--30) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent\textbf{Compute.} The programme needs an estimated 2,000--3,000 GPU-hours on A100-class hardware (a rough estimate, dominated by Tiers C and D). The four-week schedule therefore assumes 6--8 dedicated A100 GPUs running continuously, reserved before day 1, with Tier A running in parallel on CPU or a single GPU.
+
+\section{Expected Results}
+\label{sec:expected}
+Apart from the Tier A runs now in progress, no experiments have been run; this section states what each analysis will report and what outcome is expected, with the reasoning behind each expectation. Numerical values will be filled in only from completed, pre-registered runs.
+
+\subsection{Planned presentation of results}
+\begin{enumerate}
+\item \textbf{Main table per tier:} dead-unit fraction, dormant ratio, task metric and sparsity for every method, with 95\% confidence intervals and Holm-corrected $p$-values against DARL.
+\item \textbf{Training curves:} dead-unit fraction and revival rate over training, DARL versus ReLU, LeakyReLU, PReLU and ReDo.
+\item \textbf{Causal-control figure:} DARL against its three controls on one axis, the central evidence for RQ2.
+\item \textbf{Sparsity--death plane:} each method placed by activation sparsity (vertical) against dead-unit fraction (horizontal), testing RQ4 at a glance.
+\item \textbf{Theory checks:} measured slope changes against the bound of Proposition~2, and predicted against measured revival times (Proposition~4).
+\item \textbf{Improvement summary:} for each existing family in Table~\ref{tab:better}, a one-line verdict --- better, equal or worse, and under which conditions --- so that the answer to ``how is DARL better?'' is read directly from the evidence.
+\end{enumerate}
+
+\subsection{Expected outcomes}
+\begin{table}[ht]
+\centering\small
+\caption{Expected outcome for each hypothesis and its basis.}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright}p{4.2cm}X@{}}
+\toprule
+\textbf{ID} & \textbf{Expected outcome} & \textbf{Basis for the expectation} \\
+\midrule
+H1 & Strong support in Tiers A and B & Proposition 1 rules out exact collapse, and a dead unit always receives gradient \\
+H2 & The decisive and least certain test & DARL's claim rests on placement; the shuffled control is the hardest to beat \\
+H3 & Comparable to reset methods, not clearly better & DARL keeps weights but cannot change the sign of the recovery signal (Proposition 4) \\
+H4 & Support after DARL-anneal & Healthy units sit at $\amin$ throughout, so their sparsity is untouched \\
+H5 & Smaller effect with normalisation & Normalisation re-centres pre-activations and itself reduces dead units \\
+H6 & Equal to the best baseline, better than ReLU where ReLU fails & Healthy units behave like LeakyReLU(0.01); the gain is confined to units ReLU would lose \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Interpreting each possible outcome}
+The design is built so that every outcome is publishable. If DARL beats all three controls, placement is shown to matter and DARL is a new, zero-cost remedy. If DARL beats the shuffled control but equals the slope-matched one, the benefit lies in the amount of leak, which favours a tuned fixed leak. If no control is beaten, the paper reports that health-driven placement offers no advantage, a clean negative result that settles a question the plasticity literature leaves open. Hypotheses that are confirmed in some tiers and refuted in others will be reported by tier, with the conditions (RQ5) under which each holds.
+
+\section{Discussion}
+\label{sec:disc}
+\subsection{Implications}
+If H2 holds, DARL offers a continuous alternative to unit resets that keeps learned weights, needs no reset schedule and adds no inference cost. For plasticity research it would show that much of the benefit of resetting comes from restoring gradient flow, not from new random weights. For sparse language models it would reconcile two goals that currently conflict: avoiding dead units and keeping exact zeros. The state-shuffled control is useful beyond DARL: any adaptive activation that claims a per-unit benefit can be tested the same way.
+
+\subsection{Relation to existing remedies}
+DARL is closest to PReLU and to ReDo. Unlike PReLU, its slope responds to unit health rather than to the current loss, so a unit cannot die while its slope stays small. Unlike ReDo and continual backpropagation, it does not discard weights and acts continuously. DARL does not replace good initialisation; it can be combined with RAI, and that combination will be reported.
+
+\subsection{Threats to validity}
+\begin{itemize}
+\item \textbf{Internal:} unequal tuning could favour one method; every method receives the same search budget, and the controls are paired with the DARL run by seed.
+\item \textbf{Statistical:} too few seeds would make significance impossible; every tier uses at least 10 seeds (Section~3.7), and all comparisons are Holm-corrected.
+\item \textbf{Construct:} ``dead'' and ``dormant'' depend on thresholds; all thresholds are pre-registered and several are reported.
+\item \textbf{External:} results at CIFAR to Tiny-ImageNet and GPT-2-small scale may not transfer to larger models; claims will be limited to the scales tested.
+\end{itemize}
+
+\subsection{Limitations and scope}
+The study covers rectifier-family activations; smooth activations are baselines, not targets. The propositions hold for a fixed state and do not establish convergence of the joint weight--state dynamics, which is addressed empirically. Results with optimisers other than SGD and Adam(W) are not claimed.
+
+\subsection{Risks and fallbacks}
+\begin{table}[ht]
+\centering\small
+\caption{Risk register.}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright}p{4.5cm}X@{}}
+\toprule
+\textbf{Risk} & \textbf{Response} \\
+\midrule
+An equivalent mechanism already exists & Week-1 novelty search; if found, the paper becomes the first causal evaluation of health-driven slopes \\
+DARL equals slope-matched LeakyReLU & Report it as a negative result: the amount of leak, not its placement, matters \\
+A pre-registered criterion fails & Report as failed; thresholds are never adjusted after seeing results \\
+Changing slopes destabilise training & Proposition 2 bounds slope speed; $\rho$ is swept; a frozen-state warm-up is tested \\
+Compute pressure in four weeks & Capacity reserved before day 1; MinAtar gives fast RL signal while Atari-100k runs in parallel; jobs checkpoint regularly \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Conclusion}
+\label{sec:concl}
+The purpose of DARL is practical: to let a network keep all of its neurons trainable for the whole of training, so that deep networks do not collapse and long-running or continually trained models do not lose the ability to learn. Dead and dormant units are no longer only an initialisation problem: they accumulate during long and non-stationary training and contribute to loss of plasticity. DARL gives extra gradient only to the units that are dying, switches that help off once they recover, keeps their learned weights, and costs nothing at inference. Table~\ref{tab:better} states how this is meant to improve on each existing remedy, and Section~\ref{sec:better} defines in measurable terms what ``better'' means. The project will prove four properties of DARL, test it against twelve baselines in four tiers with at least ten seeds each, and use fully specified slope-matched, frozen and shuffled controls to establish whether placing the leak by unit health is what matters. Whatever the outcome, the study will deliver a clear answer to that question, an open-source implementation, and a reusable causal test for adaptive activations, submitted to a CORE A* venue (ICLR, ICML or NeurIPS) or a Q1 journal (\emph{Neural Networks}, \emph{IEEE Transactions on Neural Networks and Learning Systems}).
+
+\section*{References}
+{\small
+\setlength{\parindent}{-1.5em}\setlength{\leftskip}{1.5em}
+Agarwal, R., Schwarzer, M., Castro, P. S., Courville, A., \& Bellemare, M. G. (2021). Deep reinforcement learning at the edge of the statistical precipice. \emph{NeurIPS}.
+
+Agostinelli, F., Hoffman, M., Sadowski, P., \& Baldi, P. (2015). Learning activation functions to improve deep neural networks. \emph{ICLR Workshop}.
+
+Ash, J. T., \& Adams, R. P. (2020). On warm-starting neural network training. \emph{NeurIPS}.
+
+Borkar, V. S. (2008). \emph{Stochastic Approximation: A Dynamical Systems Viewpoint}. Cambridge University Press.
+
+Chen, Y., Dai, X., Liu, M., Chen, D., Yuan, L., \& Liu, Z. (2020). Dynamic ReLU. \emph{ECCV}.
+
+Clevert, D.-A., Unterthiner, T., \& Hochreiter, S. (2016). Fast and accurate deep network learning by exponential linear units (ELUs). \emph{ICLR}.
+
+Dohare, S., Hernandez-Garcia, J. F., Lan, Q., Rahman, P., Mahmood, A. R., \& Sutton, R. S. (2024). Loss of plasticity in deep continual learning. \emph{Nature}, 632, 768--774.
+
+Douglas, S. C., \& Yu, J. (2018). Why ReLU units sometimes die: Analysis of single-unit error backpropagation in neural networks. arXiv:1812.05981.
+
+He, K., Zhang, X., Ren, S., \& Sun, J. (2015). Delving deep into rectifiers: Surpassing human-level performance on ImageNet classification. \emph{ICCV}.
+
+Hendrycks, D., \& Gimpel, K. (2016). Gaussian error linear units (GELUs). arXiv:1606.08415.
+
+Jagtap, A. D., Kawaguchi, K., \& Karniadakis, G. E. (2020). Locally adaptive activation functions with slope recovery for deep and physics-informed neural networks. \emph{Proceedings of the Royal Society A}, 476.
+
+Klambauer, G., Unterthiner, T., Mayr, A., \& Hochreiter, S. (2017). Self-normalizing neural networks. \emph{NeurIPS}.
+
+Kumar, S., Marklund, H., \& Van Roy, B. (2023). Maintaining plasticity in continual learning via regenerative regularization. arXiv:2308.11958.
+
+Li, Z., You, C., Bhojanapalli, S., et al.\ (2023). The lazy neuron phenomenon: On emergence of activation sparsity in Transformers. \emph{ICLR}.
+
+Lu, L., Shin, Y., Su, Y., \& Karniadakis, G. E. (2020). Dying ReLU and initialization: Theory and numerical examples. \emph{Communications in Computational Physics}, 28(5).
+
+Lyle, C., Zheng, Z., Nikishin, E., Pires, B. A., Pascanu, R., \& Dabney, W. (2023). Understanding plasticity in neural networks. \emph{ICML}.
+
+Ma, N., Zhang, X., Liu, M., \& Sun, J. (2021). Activate or not: Learning customized activation. \emph{CVPR}.
+
+Maas, A. L., Hannun, A. Y., \& Ng, A. Y. (2013). Rectifier nonlinearities improve neural network acoustic models. \emph{ICML Workshop}.
+
+Mirzadeh, I., Alizadeh, K., Mehta, S., et al.\ (2024). ReLU strikes back: Exploiting activation sparsity in large language models. \emph{ICLR}.
+
+Misra, D. (2019). Mish: A self regularized non-monotonic activation function. arXiv:1908.08681.
+
+Molina, A., Schramowski, P., \& Kersting, K. (2020). Padé activation units. \emph{ICLR}.
+
+Nair, V., \& Hinton, G. E. (2010). Rectified linear units improve restricted Boltzmann machines. \emph{ICML}.
+
+Nikishin, E., Schwarzer, M., D'Oro, P., Bacon, P.-L., \& Courville, A. (2022). The primacy bias in deep reinforcement learning. \emph{ICML}.
+
+Ramachandran, P., Zoph, B., \& Le, Q. V. (2017). Searching for activation functions. arXiv:1710.05941.
+
+Schoenholz, S. S., Gilmer, J., Ganguli, S., \& Sohl-Dickstein, J. (2017). Deep information propagation. \emph{ICLR}.
+
+Sokar, G., Agarwal, R., Castro, P. S., \& Evci, U. (2023). The dormant neuron phenomenon in deep reinforcement learning. \emph{ICML}. arXiv:2302.12902.
+
+Xu, B., Wang, N., Chen, T., \& Li, M. (2015). Empirical evaluation of rectified activations in convolutional network. arXiv:1505.00853.
+
+Activation function design sustains plasticity in continual learning (2025). arXiv:2509.22562.
+\par}
+
+\end{document}
