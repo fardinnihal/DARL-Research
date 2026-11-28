@@ -17,7 +17,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
-MODULES = {"b": "darl_study.tier_b.vision", "c": "darl_study.tier_c.plasticity"}
+MODULES = {"b": "darl_study.tier_b.vision", "c": "darl_study.tier_c.plasticity", "d": "darl_study.tier_d.gpt"}
 
 
 def _job(args):
