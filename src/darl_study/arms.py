@@ -36,6 +36,8 @@ ARMS: Dict[str, Tuple[Factory, bool]] = {
     "RReLU": (lambda n, s: nn.RReLU(), False),
     "GELU": (lambda n, s: nn.GELU(), False),
     "ReLU-ReDo": (lambda n, s: nn.ReLU(), True),
+    # continual backprop (Dohare et al. 2024); the training loop applies it (see darl_study.cbp)
+    "ReLU-CBP": (lambda n, s: nn.ReLU(), False),
     "DARL-B": (_darl(DARL_DEFAULT), False),
     "DARL-B-tuned": (_darl(DARL_TUNED), False),
     "Shuffle": (_darl(DARL_DEFAULT, control="shuffle"), False),

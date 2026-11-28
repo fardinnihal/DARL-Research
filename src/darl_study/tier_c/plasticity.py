@@ -37,6 +37,7 @@ from torch import nn
 
 from darl_study import arms
 from darl_study.activations import DARL, darl_tracking
+from darl_study.cbp import CBP
 from darl_study.datasets import load
 from darl_study.tier_a.core import MLP, redo_
 
@@ -151,6 +152,7 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     order = torch.Generator().manual_seed(sd["order"])
     redo_gen = torch.Generator().manual_seed(sd["act"] + 1)
     use_redo = arms.uses_redo(arm) if "control" not in cfg else False
+    cbp = CBP(model.linears, opt, seed=sd["act"] + 2) if arm == "ReLU-CBP" else None
     darl_mods = [m for m in model.acts if isinstance(m, DARL)]
     adaptive = [m for m in darl_mods if m.control != "frozen"]
     alpha_sum = torch.zeros(len(adaptive), dtype=torch.float64)
@@ -179,11 +181,17 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
                     idx = order_perm[i:i + bs]
                     opt.zero_grad(set_to_none=True)
                     with darl_tracking(model):
-                        loss = F.cross_entropy(model(x[idx]), y[idx])
+                        if cbp is None:
+                            loss = F.cross_entropy(model(x[idx]), y[idx])
+                        else:
+                            out_, _, post_ = model.forward_full(x[idx])
+                            loss = F.cross_entropy(out_, y[idx])
                     if not torch.isfinite(loss):
                         raise FloatingPointError("non-finite loss")
                     loss.backward()
                     opt.step()
+                    if cbp is not None:
+                        cbp.step([h.detach() for h in post_])
                     losses.append(float(loss.detach()))
                     step += 1
                     if adaptive:
@@ -203,6 +211,7 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
         status = "nonfinite"
     res = {"spec": spec, "status": status, "steps": step, "wall_seconds": time.perf_counter() - t0,
            "per_task": per_task, "redo_resets": n_redo if use_redo else None,
+           "cbp_replaced": cbp.n_replaced if cbp is not None else None,
            "revival_rate": revived / dead_checks if dead_checks else None}
     if status == "completed":
         acc = [p["acc"] for p in per_task]
