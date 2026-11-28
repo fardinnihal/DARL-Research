@@ -22,7 +22,7 @@ Factory = Callable[[int, int], nn.Module]  # (num_units, rng seed) -> module
 
 def _darl(base, **kw) -> Factory:
     def f(n: int, seed: int) -> nn.Module:
-        extra = {"shuffle_seed": seed} if kw.get("control") else {}
+        extra = {"shuffle_seed": seed} if kw.get("control") not in (None, "inverse") else {}
         return DARL(n, **base, **kw, **extra)
     return f
 
@@ -43,6 +43,10 @@ ARMS: Dict[str, Tuple[Factory, bool]] = {
     "Random-iid": (_darl(DARL_DEFAULT, control="random"), False),
     "Inverse": (_darl(DARL_DEFAULT, control="inverse"), False),
     "Random-fixed": (_darl(DARL_DEFAULT, control="random_fixed"), False),
+    # Noisy-DARL: noise level fixed at 0.05 in the Tier A mechanism config before any
+    # result was seen; Tiers B and C test it out of sample.
+    "DARL-N": (_darl(DARL_DEFAULT, control="noise", noise_std=0.05), False),
+    "DARL-N-tuned": (_darl(DARL_TUNED, control="noise", noise_std=0.05), False),
 }
 
 
