@@ -114,7 +114,7 @@ def tier_c():
     tests = {t: tests_vs(d[t], ref, [a for a in arms if a in d[t]], ["last_acc"]) for t, _ in tasks}
     names = {"DARL-B-tuned": r"\textbf{DARL-tuned}", "DARL-N-tuned": "Noisy-DARL-tuned",
              "Shuffle-tuned": "Control: shuffled (tuned)", "Random-iid": "Control: random", "Inverse": "Control: inverse"}
-    lines = [r"\begin{table}[t]\centering\footnotesize\setlength{\tabcolsep}{4pt}",
+    lines = [r"\begin{table}[t]\centering\scriptsize\setlength{\tabcolsep}{3pt}",
              r"\caption{Tier C: accuracy on the last 10\% of tasks (mean over 10 seeds; dead-unit fraction at the end "
              r"in parentheses). $^{\dagger}$/$^{*}$: significantly higher/lower than DARL-tuned (paired Wilcoxon, "
              r"Holm-corrected, $p<0.05$). -- : not run.}\label{tab:tierC}",
@@ -135,8 +135,80 @@ def tier_c():
     (OUT / "tier_c.tex").write_text("\n".join(lines) + "\n")
 
 
+def mechanism():
+    d = load_a("mechanism")
+    arms = ["ReLU-He", "RReLU", "ReLU-ReDo", "DARL-B", "Shuffle-k1", "Shuffle-k10", "Shuffle-k100", "Shuffle-k1000",
+            "Inverse", "Random-fixed", "Random-iid", "Noise-0.05", "Noise-0.1", "DARL-B-tuned"]
+    names = {"DARL-B": r"\textbf{DARL-B}", "Shuffle-k1": "Shuffled, $k=1$", "Shuffle-k10": "Shuffled, $k=10$",
+             "Shuffle-k100": "Shuffled, $k=100$", "Shuffle-k1000": "Shuffled, $k=1000$", "Inverse": "Inverse",
+             "Random-fixed": "Random, fixed per unit", "Random-iid": "Random, i.i.d.~per step",
+             "Noise-0.05": r"Noisy-DARL, $\sigma=0.05$", "Noise-0.1": r"Noisy-DARL, $\sigma=0.1$",
+             "DARL-B-tuned": "DARL-tuned"}
+    tests = {s: tests_vs(d[s], "DARL-B", arms, ["dead_frac"]) for s in SETTINGS}
+    lines = [r"\begin{table}[t]\centering\scriptsize\setlength{\tabcolsep}{3pt}",
+             r"\caption{Mechanism study (fresh seeds 100--149, 50 per arm). Dead-unit fraction, mean slope on dead "
+             r"($\bar\alpha_{\mathrm{d}}$) and live ($\bar\alpha_{\mathrm{l}}$) units, and success rate (test MSE "
+             r"$<10^{-3}$). $k$: steps between reshuffles of DARL's slopes across units. $^{\dagger}$/$^{*}$: "
+             r"significantly fewer/more dead units than DARL-B (paired Wilcoxon, Holm, $p<0.05$).}\label{tab:mech}",
+             r"\begin{tabular}{l" + "cccc" * 2 + "cc}", r"\toprule",
+             r" & \multicolumn{4}{c}{S1: $|x|$, 10$\times$2} & \multicolumn{4}{c}{S2: $|x|$, 20$\times$4} & "
+             r"\multicolumn{2}{c}{S3: 2-D}\\",
+             r"\cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(lr){10-11}",
+             r"Arm" + r" & dead & $\bar\alpha_{\mathrm{d}}$ & $\bar\alpha_{\mathrm{l}}$ & succ." * 2 + r" & dead & succ.\\",
+             r"\midrule"]
+    def nz(v):
+        v = [x for x in v if x is not None and x == x]
+        return f"{np.mean(v):.3f}" if v else "--"
+    for a in arms:
+        cells = []
+        for i, s in enumerate(SETTINGS):
+            r = list(d[s][a].values())
+            dead = f"{np.mean([x['dead_frac'] for x in r]):.3f}" + mark(tests[s].get((a, "dead_frac")))
+            succ = f"{np.mean([x['success'] for x in r]):.0%}".replace("%", r"\%")
+            if i < 2:
+                cells += [dead, nz([x.get("dead_alpha_mean") for x in r]), nz([x.get("alive_alpha_mean") for x in r]), succ]
+            else:
+                cells += [dead, succ]
+        lines.append(names.get(a, a) + " & " + " & ".join(cells) + r"\\")
+        if a in ("ReLU-ReDo", "Shuffle-k1000", "Random-iid"):
+            lines.append(r"\midrule")
+    lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
+    (OUT / "mechanism.tex").write_text("\n".join(lines) + "\n")
+
+
+def tier_b():
+    root = RES / "tier_b_v2"
+    data = {}
+    for f in root.glob("*/*/seed_*.json"):
+        r = json.loads(f.read_text())
+        if r.get("status") == "completed":
+            data.setdefault(f.parts[-3], {}).setdefault(f.parts[-2], []).append(r)
+    arms = ["ReLU", "LReLU-0.01", "PReLU", "RReLU", "GELU", "ReLU-ReDo", "DARL-B", "DARL-B-tuned", "DARL-N",
+            "Shuffle", "Random-iid"]
+    tasks = [t for t in ("plain", "bn") if t in data]
+    lines = [r"\begin{table}[t]\centering\footnotesize",
+             r"\caption{Tier B: CIFAR-10, 13-layer CNN, 20 epochs. Test accuracy, mean $\pm$ s.d.\ over seeds "
+             r"(plain: 3, BN: 2). No arm has dead channels at the end of training.}\label{tab:tierB}",
+             r"\begin{tabular}{l" + "c" * len(tasks) + "}", r"\toprule",
+             "Arm & " + " & ".join({"plain": "Plain", "bn": "BatchNorm"}[t] for t in tasks) + r"\\", r"\midrule"]
+    def key(r):
+        return r.get("final", r.get("summary", {}))
+    for a in arms:
+        cells = []
+        for t in tasks:
+            v = [key(r)["test_acc"] for r in data[t].get(a, [])]
+            cells.append(f"{np.mean(v):.3f} $\\pm$ {np.std(v, ddof=1):.3f}" if len(v) > 1 else "--")
+        lines.append({"DARL-B": r"\textbf{DARL-B}", "DARL-B-tuned": "DARL-tuned", "DARL-N": "Noisy-DARL",
+                      "Shuffle": "Control: shuffled", "Random-iid": "Control: random"}.get(a, a)
+                     + " & " + " & ".join(cells) + r"\\")
+    lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
+    (OUT / "tier_b.tex").write_text("\n".join(lines) + "\n")
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     tier_a_main()
     tier_c()
+    mechanism()
+    tier_b()
     print("wrote", sorted(p.name for p in OUT.glob("*.tex")))
