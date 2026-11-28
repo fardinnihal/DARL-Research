@@ -5,7 +5,8 @@ Network (13 conv layers + linear head), 3x3 convs, padding 1:
 task "plain": conv -> act        (no normalisation; dying units expected)
 task "bn":    conv -> BN -> act  (the proposal's stated boundary: DARL not expected to help)
 
-Training: SGD (momentum 0.9, nesterov, weight decay 5e-4), lr 0.05 with 1-epoch
+Training: SGD (momentum 0.9, nesterov, weight decay 5e-4), gradient-norm clip 5,
+lr 0.02 (0.05 diverged for several leaky arms in the plain net) with 1-epoch
 linear warm-up then cosine to 0, 20 epochs, batch 128, random crop (pad 4, one offset per batch) +
 horizontal flip, on the MPS/CUDA device if available. Same seed -> same init
 and same batch order / augmentation for every arm.
@@ -32,7 +33,7 @@ from darl_study.activations import DARL, darl_tracking
 from darl_study.datasets import load
 
 PLAN = [32] * 4 + ["M"] + [64] * 4 + ["M"] + [128] * 5
-CFG = dict(epochs=20, batch=128, lr=0.05, momentum=0.9, wd=5e-4, warmup_epochs=1, n_probe=2000,
+CFG = dict(epochs=20, batch=128, lr=0.02, clip=5.0, momentum=0.9, wd=5e-4, warmup_epochs=1, n_probe=2000,
            redo_every_epochs=3, redo_tau=0.025)
 MEAN = torch.tensor([0.4914, 0.4822, 0.4465]).view(1, 3, 1, 1)
 STD = torch.tensor([0.2470, 0.2435, 0.2616]).view(1, 3, 1, 1)
@@ -229,6 +230,7 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
                 with darl_tracking(model):
                     loss = F.cross_entropy(model(xb), ytr[idx.to(dev)])
                 loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), cfg["clip"])
                 opt.step()
                 step += 1
             if not math.isfinite(float(loss.detach())):
