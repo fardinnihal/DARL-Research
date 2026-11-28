@@ -1,0 +1,210 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs,tabularx,multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{enumitem}
+\setlist{itemsep=0.2ex,topsep=0.5ex}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{definition}{Definition}
+\newcommand{\pending}[1]{\textcolor{red}{[#1]}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\1}{\mathbf{1}}
+
+\title{Where Should the Leak Go?\\[0.3ex]
+\large Targeted, Random and Noisy Negative Slopes for Dying ReLUs and Loss of Plasticity}
+\author{\pending{Authors and affiliations}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Rectified linear units (ReLUs) can \emph{die}: a unit whose pre-activation is negative on every input receives no gradient and never recovers. Dead units cause collapse of deep narrow networks and accumulate in continually trained models, where they are a leading cause of \emph{loss of plasticity}. The usual remedies give every unit the same small negative slope (LeakyReLU), learn it (PReLU), randomise it (RReLU), or reset dormant units (ReDo). We study a question these methods leave open: \emph{does it matter which units receive the leak?} We introduce DARL (Deadness-Adaptive Rectified Linear unit), which tracks each unit's recent inactivity with an exponential moving average and raises that unit's negative slope only while it is dying, and we test it against 16 baselines and five causal controls that keep the amount of leak fixed but change where or when it is applied (slope-matched, frozen, state-shuffled, random and \emph{inverse} placement), with pre-registered hypotheses, paired seeds and multiplicity-corrected tests over more than 9{,}000 training runs. Three findings emerge. (i)~In a static regression benchmark that replicates the dying-ReLU collapse of \citet{lu2020dying}, DARL removes collapse (0\% vs.\ 74--96\% for ReLU) but a \emph{shuffled} placement leaves fewer dead units than targeted placement: a deterministic high slope lets a dying unit settle into a stable negative, linear regime, which we call the \emph{leaky-linear trap}. We show that zero-mean slope noise adds an implicit penalty on each unit's negative-branch energy (exact for a linear read-out), which explains why shuffled, random and RReLU slopes escape the trap and why the effect vanishes when slopes are resampled slowly. (ii)~In continual learning, placement matters causally: giving the leak to healthy rather than dying units destroys plasticity (48\% vs.\ 99\% final accuracy on sequential random-label MNIST), and on a harder sequence DARL retains 61\% accuracy after 50 tasks against 55\% for the same slopes shuffled across units, 49\% for a fixed slope of 0.3, 45\% for RReLU, 32\% for ReDo and 11\% for ReLU (all differences significant, 10 seeds). \pending{(iii) CIFAR-10 CNN result.} DARL folds into a standard PReLU layer for inference, so it adds no deployment cost. We release code, configurations and all per-run results.
+\end{abstract}
+
+\noindent\textbf{Keywords:} rectified linear unit; dying ReLU; activation functions; loss of plasticity; continual learning; dormant neurons; implicit regularisation.
+
+%=====================================================================
+\section{Introduction}
+%=====================================================================
+
+The rectified linear unit $\phi(z)=\max(0,z)$ \citep{nair2010rectified,glorot2011deep} remains the default hidden nonlinearity of deep networks because it is cheap, non-saturating for positive inputs and produces sparse activations. Its zero gradient for negative inputs has a well-known cost. A unit whose pre-activation is negative for every input in the data distribution outputs zero, receives zero gradient and cannot recover: it is \emph{dead}. In deep and narrow networks, dead units can make the whole network collapse to a constant function; \citet{lu2020dying} prove that this happens with probability tending to one as depth grows at fixed width, and observe it in 93.6\% of He-initialised 10-layer width-2 networks trained to fit $|x|$. In networks trained for a long time on changing data, dead and dormant units accumulate and the network gradually loses the ability to fit new targets, a phenomenon called \emph{loss of plasticity} \citep{lyle2023understanding,sokar2023dormant,dohare2024loss}.
+
+Existing remedies fall into four families. \emph{Leaky} rectifiers give every unit a fixed negative slope \citep{maas2013rectifier}, learn it by gradient descent \citep{he2015delving}, or draw it at random during training \citep{xu2015empirical}. \emph{Smooth} activations (ELU, SELU, GELU, SiLU, Mish; \citealp{clevert2016elu,klambauer2017selu,hendrycks2016gelu,elfwing2018silu,misra2020mish}) have non-zero gradient everywhere but lose exact sparsity. \emph{Initialisation} schemes such as randomised asymmetric initialisation (RAI; \citealp{lu2020dying}) reduce dying at the start of training only. \emph{Reset} methods such as ReDo \citep{sokar2023dormant} and continual backpropagation \citep{dohare2024loss} periodically re-initialise dormant units, discarding their learned weights.
+
+All leaky rectifiers share one design choice: the leak is placed without regard to which units need it. LeakyReLU gives it to every unit; PReLU's slope follows the training loss, not the unit's health; RReLU spreads it at random. This raises a simple question that, to our knowledge, has not been tested causally: \emph{does it matter where the leak goes?} If dying is a per-unit event, a slope that rises only on units that are dying, and falls again once they recover, should rescue them while leaving healthy units close to ReLU. If instead the benefit of leaky rectifiers comes only from the amount of leak, placement should not matter.
+
+We answer this question with a minimal, interpretable mechanism and a battery of causal controls.
+
+\paragraph{DARL.} The Deadness-Adaptive Rectified Linear unit keeps, for each unit $j$, an exponential moving average $D_j\in[0,1]$ of a per-batch deadness signal and applies the negative slope $\alpha_j=\alpha_{\min}+(\alpha_{\max}-\alpha_{\min})D_j^{\,p}$ (Section~\ref{sec:method}). The state is updated without gradients, costs $O(\text{units})$ per step, and is frozen at inference, so a trained DARL layer is exactly a per-channel PReLU with fixed weights.
+
+\paragraph{Causal controls.} To separate \emph{where} the leak goes from \emph{how much} leak there is, we compare DARL with paired controls that share its initial weights and data order: a LeakyReLU whose per-layer slope equals DARL's time-averaged slope (\emph{slope-matched}); DARL's final per-unit slopes applied from step~0 (\emph{frozen}); DARL's slopes randomly permuted across the units of a layer at every step (\emph{shuffled}); per-unit slopes drawn i.i.d.\ at every step (\emph{random}); and the mirror image of DARL that gives the large slope to \emph{healthy} units (\emph{inverse}).
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item A pre-registered, paired, multiplicity-corrected comparison of DARL with 16 activation and reset baselines across three experimental tiers (static regression, CIFAR-10 convolutional networks, and four continual-learning sequences on two datasets), totalling more than 9{,}000 runs.
+\item A causal answer to the placement question. In static training, \emph{random} placement beats targeted placement on dead units; in continual learning, targeted placement is necessary (inverse placement destroys plasticity) and beats the same slopes shuffled across units.
+\item A mechanism for the first result, the \emph{leaky-linear trap}, and a second-order analysis (Proposition~\ref{prop:noise}) showing that zero-mean slope noise penalises each unit's negative-branch energy, which explains the advantage of shuffled, random and RReLU slopes and its dependence on the resampling rate.
+\item Practical guidance: a tuned DARL (selected on the static benchmark only) retains the most plasticity of all methods on the hardest sequence, folds into a PReLU for zero-cost deployment, and the noise penalty suggests a simple Noisy-DARL variant.
+\end{enumerate}
+
+%=====================================================================
+\section{Related work}
+%=====================================================================
+
+\paragraph{Dying ReLUs.} \citet{lu2020dying} analyse dying in deep narrow networks, prove collapse with probability approaching one as depth grows, and propose RAI. \citet{douglas2018relu} analyse single-unit dynamics that drive units into the dead region. Our Tier~A reproduces the collapse rates of \citet{lu2020dying} before any comparison is made.
+
+\paragraph{Leaky and stochastic rectifiers.} LeakyReLU \citep{maas2013rectifier}, PReLU \citep{he2015delving} and RReLU \citep{xu2015empirical} differ in how the negative slope is chosen but not in \emph{which} units receive it. \citet{xu2015empirical} report that randomised slopes reduce overfitting; Proposition~\ref{prop:noise} gives a mechanism for a related effect on dead units.
+
+\paragraph{Loss of plasticity.} Networks trained on non-stationary data lose the ability to learn \citep{ash2020warm,lyle2023understanding,dohare2024loss}. Proposed causes include dormant units \citep{sokar2023dormant}, feature-rank collapse \citep{kumar2021implicit}, growth of parameter norms and loss of curvature \citep{lyle2023understanding}. Remedies include resetting dormant units \citep{sokar2023dormant}, continual backpropagation \citep{dohare2024loss}, and concatenated ReLUs \citep{abbas2023loss}. We use the random-label and permuted-input protocols of this literature \citep{goodfellow2013empirical,kumar2021implicit,lyle2023understanding}.
+
+\paragraph{Noise as regularisation.} Dropout and other multiplicative noise act, to second order, as data-dependent penalties \citep{srivastava2014dropout,wager2013dropout}. Proposition~\ref{prop:noise} applies the same expansion to noise on the negative slope.
+
+%=====================================================================
+\section{Method}\label{sec:method}
+%=====================================================================
+
+\subsection{DARL}
+Let $z_j$ be the pre-activation of unit $j$ (a neuron in a dense layer or a channel in a convolutional layer). DARL computes
+\begin{equation}
+\phi_j(z)=\begin{cases} z & z\ge 0,\\ \alpha_j\, z & z<0,\end{cases}\qquad
+\alpha_j=\alpha_{\min}+(\alpha_{\max}-\alpha_{\min})\,D_j^{\,p}. \label{eq:darl}
+\end{equation}
+At every training step $t$, the health state is updated from the current mini-batch $\mathcal{B}_t$, before the forward pass uses it and without gradient:
+\begin{equation}
+D_j\leftarrow \rho D_j+(1-\rho)\,r_j(\mathcal{B}_t),\qquad
+r_j^{\mathrm{B}}=\1\!\left[z_j(x)\le 0\ \ \forall x\in\mathcal{B}_t\right]. \label{eq:ema}
+\end{equation}
+The primary signal $r^{\mathrm B}$ marks a unit that is silent on the whole batch (for convolutional channels: on every position of every image). We also study a dormancy signal $r^{\mathrm S}$ (normalised mean activation below $\tau=0.025$, following \citealp{sokar2023dormant}) and the inactive fraction $r^{\mathrm F}$. The state starts at $D_j=0$ (ReLU-like slope $\alpha_{\min}$), rises towards 1 while a unit is dying, and decays back when it fires again. A per-step bound follows directly from \eqref{eq:darl}--\eqref{eq:ema}:
+
+\begin{proposition}[Slope smoothness]\label{prop:smooth}
+For $p\ge1$, $|\alpha_j(t+1)-\alpha_j(t)|\le p\,(\alpha_{\max}-\alpha_{\min})(1-\rho)$.
+\end{proposition}
+\begin{proof}
+$|D_j(t+1)-D_j(t)|=(1-\rho)|r_j-D_j|\le 1-\rho$, and $D\mapsto D^p$ is $p$-Lipschitz on $[0,1]$ for $p\ge1$.
+\end{proof}
+
+Defaults (fixed in the proposal before any experiment): $\alpha_{\min}=0.01$, $\alpha_{\max}=0.3$, $p=2$, $\rho=0.99$, signal B. \emph{DARL-tuned} ($\alpha_{\max}=0.6$, $p=1$, $\rho=0.9$) is the best of 36 configurations in an ablation on the static benchmark (seeds 0--9) and is used unchanged everywhere else.
+
+\paragraph{Inference.} In evaluation mode $D$ is frozen, so each DARL layer is a LeakyReLU with one fixed slope per unit. We fold it into a standard \texttt{nn.PReLU} with frozen weights; the folded network is bitwise identical to the DARL network in evaluation mode (verified by unit tests), and runs in any runtime that supports PReLU.
+
+\subsection{Causal controls}\label{sec:controls}
+All controls share DARL's initial weights, data order and (where relevant) hyperparameters, so paired differences isolate one factor.
+\begin{itemize}
+\item \textbf{Slope-matched}: LeakyReLU whose per-layer slope is DARL's slope averaged over units and training steps. Same amount of leak, no per-unit placement.
+\item \textbf{Frozen}: DARL's final per-unit slopes $\alpha_j(T)$ applied from step 0. Same placement, no dynamics.
+\item \textbf{Shuffled}: DARL's state evolves normally, but the vector of slopes is permuted across the units of each layer by a fresh uniform permutation at every step (or every $k$ steps). Same slope distribution, random placement.
+\item \textbf{Random}: each unit's slope is drawn from $U(\alpha_{\min},\alpha_{\max})$ at every step; \textbf{random-fixed}: drawn once.
+\item \textbf{Inverse}: $\alpha_j$ computed from $1-D_j$, so the large slope goes to \emph{healthy} units and dying units receive $\alpha_{\min}$.
+\item \textbf{Noisy-DARL}: DARL slopes plus Gaussian noise ($\sigma=0.05$, clipped to $[\alpha_{\min},\alpha_{\max}]$) at every training step, none at evaluation. The noise level was fixed before results were seen.
+\end{itemize}
+
+%=====================================================================
+\section{Why random slopes escape dead units: the leaky-linear trap}\label{sec:theory}
+%=====================================================================
+
+A unit counted as dead under a leaky activation is not gradient-dead: with slope $\alpha_j$ it passes $\alpha_j$ times the upstream gradient. If that gradient does not push $z_j$ above zero, the unit stays in the negative region and behaves as a \emph{linear} unit with gain $\alpha_j$; it contributes no kink to the function. Under DARL a persistently negative unit has $D_j\to1$ and hence the \emph{largest} slope, $\alpha_{\max}$, which makes the negative branch a stable and useful linear pathway. Nothing in the dynamics pushes the unit back towards its kink. We call this the \emph{leaky-linear trap}.
+
+Shuffled and random slopes change this. Consider a training step in which unit $j$'s slope is $\alpha_j+\sigma\varepsilon_j$ with $\E\varepsilon_j=0$, $\E\varepsilon_j^2=1$, the same draw for all examples in the batch.
+
+\begin{proposition}[Implicit negative-branch penalty]\label{prop:noise}
+Let $h_j(x)=z_j(x)$ for $z_j(x)\ge0$ and $h_j(x)=(\alpha_j+\sigma\varepsilon_j)z_j(x)$ otherwise, let the loss be $L=\frac1B\sum_{x}\ell(f(x),y(x))$ and write $n_j(x)=z_j(x)\1[z_j(x)<0]$. To second order in $\sigma$,
+\begin{equation}
+\E_\varepsilon[L]=L\big|_{\sigma=0}+\frac{\sigma^2}{2}\sum_j \frac{\partial^2 L}{\partial \alpha_j^2}
+= L\big|_{\sigma=0}+\frac{\sigma^2}{2}\sum_j \sum_{x,x'} n_j(x)\,n_j(x')\,\frac{\partial^2 L}{\partial h_j(x)\,\partial h_j(x')}.
+\end{equation}
+For the last hidden layer with a linear read-out $f(x)=\sum_j v_j h_j(x)+c$ and squared loss, the expansion is exact and the penalty equals $\sigma^2\sum_j v_j^2\,\frac1B\sum_x n_j(x)^2$.
+\end{proposition}
+\begin{proof}
+Taylor-expand $L$ in the slopes around $\alpha$; the first-order term vanishes because $\E\varepsilon_j=0$ and cross terms vanish because draws are independent across units. $\partial h_j(x)/\partial\alpha_j=n_j(x)$ gives the second form. For a linear read-out and squared loss, $L$ is quadratic in $\alpha$, so higher-order terms are zero and $\partial^2L/\partial h_j(x)\partial h_j(x')=\frac{2}{B}v_j^2\1[x=x']$.
+\end{proof}
+
+The penalty is the noise analogue of dropout's adaptive regulariser \citep{wager2013dropout}. It is proportional to each unit's \emph{negative-branch energy} $\sum_x n_j(x)^2$, weighted by how much the downstream loss depends on the unit, and its gradient with respect to $z_j(x)<0$ is negative: gradient descent on the noisy objective moves negative pre-activations \emph{up}, towards the kink, exactly the pressure that the deterministic trap lacks. A Monte-Carlo check of the exact case is included in the test suite. Three predictions follow and are tested in Section~\ref{sec:mech}: (a) shuffled, random and Noisy-DARL slopes should have fewer dead units than DARL; (b) the effect should require resampling to be fast relative to learning, so shuffling every $k$ steps should lose the benefit as $k$ grows; and (c) in DARL, dead units should carry slope close to $\alpha_{\max}$.
+
+A shuffled slope has a second effect: its mean is the layer's average slope, not the unit's own. For a dead unit under DARL this pulls the expected slope down from $\alpha_{\max}$ towards the layer mean, which weakens the linear pathway further.
+
+%=====================================================================
+\section{Experimental protocol}\label{sec:protocol}
+%=====================================================================
+
+\paragraph{Hypotheses (pre-registered in the proposal).} H1: DARL has fewer dead units than ReLU. H2: DARL beats the slope-matched, frozen and shuffled controls on dead units \emph{and} task loss. H3: DARL preserves plasticity in continual learning. H5: with batch normalisation, differences shrink.
+
+\paragraph{Statistics.} Arms are paired by seed (identical initial weights and data order). We report means with 10{,}000-sample bootstrap 95\% CIs, two-sided paired Wilcoxon signed-rank tests (exact when no ties; exact McNemar for binary outcomes), Holm correction within each setting and metric, and rank-biserial effect sizes.
+
+\paragraph{Tier A: static collapse benchmark.} Fully connected networks fitted to $y=|x|$ ($x\sim U[-\sqrt3,\sqrt3]$) or the two-output $y=(|x_1+x_2|,|x_1-x_2|)$: S1 10 layers $\times$ width 2 (the setting of \citealp{lu2020dying}), S2 20$\times$4, S3 20$\times$4 two-dimensional. 3{,}000 training, 1{,}000 validation and 1{,}000 test points; Adam (lr $10^{-3}$), batch 128, 2{,}000 epochs; 50 seeds per arm. Before any comparison, ReLU must reproduce the collapse rates of \citet{lu2020dying} (He 93.6\%, RAI 40.3\%) within exact 95\% CIs. A unit is dead if $z\le0$ on every test input; a run has collapsed if every output's standard deviation is below 1\% of the target's. The LeakyReLU slope was tuned per setting on validation MSE (seeds 1000--1009). The mechanism study uses fresh seeds 100--149.
+
+\paragraph{Tier B: CIFAR-10 CNN.} A 13-layer plain convolutional network (channels $32^4$-pool-$64^4$-pool-$128^5$, global average pooling) with and without batch normalisation; SGD with Nesterov momentum 0.9, weight decay $5\cdot10^{-4}$, lr 0.02 with one-epoch warm-up and cosine decay, gradient-norm clipping at 5, batch 128, 20 epochs, crop and flip augmentation. Dead channel: pre-activation $\le0$ at every position of 2{,}000 test images. \pending{3 seeds plain, 2 seeds BN.}
+
+\paragraph{Tier C: loss of plasticity.} A 4-hidden-layer, width-256 MLP trained with Adam (lr $10^{-3}$) on a task sequence without any reset between tasks; 10 seeds; the task sequence depends only on the seed, so all arms see the same tasks.
+\begin{itemize}
+\item \emph{Permuted MNIST}: 100 tasks, a fresh pixel permutation of a fixed 10{,}000-image subset, one pass, batch 16; score: test accuracy under that permutation.
+\item \emph{Random-label MNIST}: 30 tasks, 1{,}200 images with fresh random labels, 20 epochs, batch 32; score: final training accuracy (ability to fit).
+\item \emph{Random-label MNIST, hard}: 50 tasks, 4{,}000 images, 10 epochs; no arm reaches the ceiling.
+\item \emph{CIFAR-10 random labels} (30 tasks, 4{,}000 images, 10 epochs) and \emph{CIFAR-10 label permutation} (30 tasks, 10{,}000 images with the class-to-label map reshuffled each task, 5 epochs; score: test accuracy).
+\end{itemize}
+ReDo resets units with normalised dormancy $\le0.025$ periodically (every 1{,}000 steps in Tier A, every task or half task in Tier C, every 3 epochs in Tier B), re-initialising incoming weights, zeroing outgoing weights and clearing optimiser state.
+
+%=====================================================================
+\section{Results}
+%=====================================================================
+
+\subsection{Tier A: DARL prevents collapse, but random placement leaves fewer dead units}
+
+The replication gate passed: ReLU-He collapsed in 48/50 runs (96\%, CI [86\%, 99.5\%]; Lu et al.\ 93.6\%) and ReLU-RAI in 19/50 (38\%, CI [25\%, 53\%]; Lu et al.\ 40.3\%).
+
+\input{tables/tier_a_main.tex}
+
+\textbf{H1 is supported in all three settings}: DARL-B reduces the dead-unit fraction from 0.68/0.57/0.56 (ReLU-He) to 0.15/0.19/0.17 and collapse from 96/78/74\% to 0\% (Table~\ref{tab:tierA}). \textbf{H2 is not supported}: DARL beats the slope-matched control on both metrics only in S1, and the shuffled control has significantly \emph{fewer} dead units than DARL in every setting (0.056/0.031/0.007; $p<0.001$) with no significant difference in test MSE. Several baselines leave fewer dead units than DARL, notably ReDo and RReLU, though ReDo's periodic resets cost accuracy in S1 (66\% success). Proposition~\ref{prop:smooth} held in every run (largest observed per-step change $5.77\times10^{-3}$ against the bound $5.80\times10^{-3}$).
+
+\subsection{Mechanism: the leaky-linear trap}\label{sec:mech}
+\pending{Mechanism table and text: slope on dead vs live units; shuffle rate k=1,10,100,1000; Noisy-DARL; Random; Inverse; tuned DARL on fresh seeds.}
+
+\subsection{Tier C: targeted placement preserves plasticity}
+
+\input{tables/tier_c.tex}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_randlabel_hard.png}
+\caption{Hard random-label MNIST (50 tasks, mean $\pm$ s.e.\ over 10 seeds). Left: accuracy reached on each new task. Right: fraction of dead units at the end of each task. ReLU and inverse placement lose plasticity as dead units accumulate; tuned DARL keeps fitting new tasks at a constant level.}
+\label{fig:hard}
+\end{figure}
+
+Plasticity results are in Table~\ref{tab:tierC} and Figure~\ref{fig:hard}. On sequential random labels, ReLU and GELU lose almost all plasticity (final-task accuracy 14\% and 15\%) while their dead-unit fraction rises above 50\%. \textbf{Placement matters causally}: inverse placement, which gives the same slopes to healthy instead of dying units, retains only 48\% against DARL's 99.3\% ($p<0.05$ after Holm correction). On the hard sequence, tuned DARL retains 61.1\% after 50 tasks and is significantly better than every other method, including the same slopes shuffled across units (55.1\%), a fixed slope of 0.3 (49.3\%), RReLU (45.1\%), PReLU (38.3\%), ReDo (32.3\%) and ReLU (11.3\%). Noisy-DARL-tuned is statistically indistinguishable from tuned DARL (60.5\%). On permuted MNIST all leaky methods are within one point of each other; ReDo is best (92.9\%). Permuted MNIST with Adam produces many dead ReLU units (60\%) but little loss of accuracy at this width, so it is a weak plasticity benchmark.
+
+Dead units do not explain everything. Default DARL keeps dead units near zero on the hard sequence yet still loses plasticity (from 0.60 to 0.40), while tuned DARL does not. The larger $\alpha_{\max}$ of tuned DARL therefore protects against a second, non-dead form of plasticity loss that a slope of 0.3 does not prevent.
+
+\pending{CIFAR-10 plasticity tasks.}
+
+\subsection{Tier B: CIFAR-10 CNNs}
+\pending{Table and text. In the plain network ReLU produces few dead channels; differences expected to be small; with BN, H5.}
+
+\subsection{Cost}
+DARL adds one EMA update and one comparison per unit per step. Folded into PReLU, inference cost equals that of PReLU. \pending{Measured training overhead.}
+
+%=====================================================================
+\section{Discussion}
+%=====================================================================
+
+\paragraph{When does placement matter?} In static training, the units that die are few and the loss landscape stays fixed, so targeted leak mostly turns dying units into stable linear units; random or noisy slopes do better because their variance penalises the negative branch (Proposition~\ref{prop:noise}). In continual learning, units die repeatedly and in different places as the targets change. There, delivering the leak to the units that are currently dying is what matters: removing the targeting (shuffled) costs 6 points, inverting it costs 49.
+
+\paragraph{Practical recommendations.} (1) For deep narrow or long-trained networks without normalisation, replace ReLU by DARL with $\alpha_{\max}\approx0.6$; it is free at inference. (2) If dead-unit count itself matters, add slope noise (Noisy-DARL) or use RReLU. (3) Treat permuted-input benchmarks with care when studying plasticity; random-label sequences discriminate far better.
+
+\paragraph{Limitations.} Our networks are small (at most 13 layers, 256 units), Tier~C uses MLPs, and we did not test reinforcement learning, Transformers or very long training. Tuned hyperparameters were selected on Tier~A only, but a single selection cannot rule out that other settings would rank methods differently. Our dead-unit criterion is defined on finite probe sets.
+
+\section{Conclusion}
+Where the negative slope goes matters, but not in the way a purely targeted design suggests. A deterministic slope on dying units prevents collapse yet traps those units in a linear regime; slope noise releases them through an implicit penalty on the negative branch. In continual learning, targeting is necessary and, with a sufficiently large slope, gives the best plasticity of all methods we tested, at no inference cost.
+
+\paragraph{Reproducibility.} All code, configurations, seeds and per-run JSON results are released \pending{URL}. 663 unit tests cover the layer, controls, folding and statistics.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}

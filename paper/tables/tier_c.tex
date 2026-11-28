@@ -1,0 +1,22 @@
+\begin{table}[t]\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Tier C: accuracy on the last 10\% of tasks (mean over 10 seeds; dead-unit fraction at the end in parentheses). $^{\dagger}$/$^{*}$: significantly higher/lower than DARL-tuned (paired Wilcoxon, Holm-corrected, $p<0.05$). -- : not run.}\label{tab:tierC}
+\begin{tabular}{lcccc}
+\toprule
+Arm & Permuted MNIST & Rand.\ labels & Rand.\ labels (hard) & CIFAR rand.\ labels\\
+\midrule
+ReLU & 0.907$^{*}$ (0.60) & 0.143$^{*}$ (0.56) & 0.113$^{*}$ (0.80) & 0.107 (0.46)\\
+LReLU-0.01 & 0.907$^{*}$ (0.31) & 0.491$^{*}$ (0.27) & 0.205$^{*}$ (0.25) & --\\
+LReLU-0.3 & 0.913 (0.00) & 0.948$^{*}$ (0.00) & 0.493$^{*}$ (0.00) & 0.663 (0.00)\\
+PReLU & 0.916 (0.15) & 0.877$^{*}$ (0.03) & 0.383$^{*}$ (0.01) & 0.266 (0.08)\\
+RReLU & 0.916 (0.00) & 0.988$^{*}$ (0.00) & 0.451$^{*}$ (0.00) & 0.628 (0.00)\\
+GELU & 0.901$^{*}$ (0.54) & 0.152$^{*}$ (0.51) & 0.108$^{*}$ (0.64) & --\\
+ReLU-ReDo & 0.929$^{\dagger}$ (0.00) & 0.983 (0.16) & 0.323$^{*}$ (0.00) & 0.142 (0.01)\\
+DARL-B & 0.913 (0.00) & 0.993 (0.01) & 0.403$^{*}$ (0.00) & --\\
+\textbf{DARL-tuned} & 0.916 (0.00) & 0.999 (0.00) & 0.611 (0.00) & --\\
+Noisy-DARL-tuned & 0.915 (0.00) & 0.999 (0.00) & 0.605 (0.00) & --\\
+Control: shuffled (tuned) & 0.910$^{*}$ (0.00) & 0.999 (0.00) & 0.551$^{*}$ (0.00) & --\\
+Control: random & 0.918 (0.00) & 0.995$^{*}$ (0.00) & 0.396$^{*}$ (0.00) & --\\
+Control: inverse & 0.914 (0.03) & 0.478$^{*}$ (0.24) & 0.124$^{*}$ (0.46) & --\\
+\bottomrule
+\end{tabular}
+\end{table}

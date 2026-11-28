@@ -1,0 +1,142 @@
+"""Generate the LaTeX tables of paper/darl_paper.tex from the result files.
+
+    python scripts/paper_tables.py
+Every number in the tables comes from results/ (no hand-typed values).
+"""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "src"))
+from darl_study.tier_a.stats import holm, paired_test  # noqa: E402
+
+OUT = REPO / "paper" / "tables"
+RES = REPO / "results"
+SETTINGS = ["S1-abs-L10-W2", "S2-abs-L20-W4", "S3-abs2d-L20-W4"]
+
+
+def load_a(exp):
+    data = {}
+    for f in (RES / "tier_a" / exp).glob("*/*/seed_*.json"):
+        r = json.loads(f.read_text())
+        if r.get("status") == "completed":
+            data.setdefault(f.parts[-3], {}).setdefault(f.parts[-2], {})[r["spec"]["seed"]] = r["final"]
+    return data
+
+
+def sig(ref, other, metric, arms_tested, all_tests):
+    return all_tests.get((other, metric))
+
+
+def tests_vs(data_s, ref, arms, metrics):
+    out = {}
+    if ref not in data_s:
+        return out
+    for m in metrics:
+        keys, ps = [], []
+        for a in arms:
+            if a == ref or a not in data_s:
+                continue
+            common = sorted(set(data_s[a]) & set(data_s[ref]))
+            if len(common) < 3:
+                continue
+            t = paired_test([data_s[ref][k][m] for k in common], [data_s[a][k][m] for k in common], False)
+            keys.append(a)
+            ps.append(t)
+        for a, t, p in zip(keys, ps, holm([t["p"] for t in ps])):
+            t["p_holm"] = p
+            out[(a, m)] = t
+    return out
+
+
+def mark(t, better_low=True):
+    """dagger: significantly better than reference; asterisk: significantly worse."""
+    if t is None or t["p_holm"] >= 0.05:
+        return ""
+    lower = t["mean_diff"] < 0
+    return r"$^{\dagger}$" if lower == better_low else r"$^{*}$"
+
+
+def tier_a_main():
+    d = load_a("main")
+    arms = ["ReLU-He", "ReLU-RAI", "LReLU-0.01", "LReLU-tuned", "PReLU", "RReLU", "ELU", "GELU", "SiLU",
+            "SmoothLeaky", "ReLU-ReDo", "DARL-B", "DARL-S", "DARL-B-RAI",
+            "Ctl-SlopeMatched", "Ctl-Frozen", "Ctl-Shuffle"]
+    names = {"Ctl-SlopeMatched": "Control: slope-matched", "Ctl-Frozen": "Control: frozen",
+             "Ctl-Shuffle": "Control: shuffled", "DARL-B": r"\textbf{DARL-B}"}
+    tests = {s: tests_vs(d[s], "DARL-B", arms, ["dead_frac", "test_mse"]) for s in SETTINGS}
+    lines = [r"\begin{table}[t]\centering\footnotesize\setlength{\tabcolsep}{4pt}",
+             r"\caption{Tier A (50 seeds per arm). Dead-unit fraction, median test MSE and collapse rate at the end of "
+             r"training. $^{\dagger}$/$^{*}$: significantly lower/higher than DARL-B (paired Wilcoxon, Holm-corrected, "
+             r"$p<0.05$).}\label{tab:tierA}",
+             r"\begin{tabular}{l" + "ccc" * 3 + "}", r"\toprule",
+             r" & \multicolumn{3}{c}{S1: $|x|$, 10$\times$2} & \multicolumn{3}{c}{S2: $|x|$, 20$\times$4} & "
+             r"\multicolumn{3}{c}{S3: 2-D, 20$\times$4}\\",
+             r"\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}",
+             r"Arm" + r" & dead & MSE & coll." * 3 + r"\\", r"\midrule"]
+    for a in arms:
+        cells = []
+        for s in SETTINGS:
+            r = list(d[s][a].values())
+            dead = np.mean([x["dead_frac"] for x in r])
+            mse = np.median([x["test_mse"] for x in r])
+            col = np.mean([x["collapsed"] for x in r])
+            t = tests[s]
+            cells += [f"{dead:.3f}" + mark(t.get((a, "dead_frac"))),
+                      f"{mse:.1e}".replace("e-0", "e-") + mark(t.get((a, "test_mse"))), f"{col:.0%}".replace("%", r"\%")]
+        lines.append(names.get(a, a) + " & " + " & ".join(cells) + r"\\")
+        if a in ("ReLU-ReDo", "DARL-B-RAI"):
+            lines.append(r"\midrule")
+    lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
+    (OUT / "tier_a_main.tex").write_text("\n".join(lines) + "\n")
+
+
+def load_c(root):
+    data = {}
+    for f in root.glob("*/*/seed_*.json"):
+        r = json.loads(f.read_text())
+        if r.get("status") == "completed":
+            data.setdefault(f.parts[-3], {}).setdefault(f.parts[-2], {})[r["spec"]["seed"]] = r["summary"]
+    return data
+
+
+def tier_c():
+    d = load_c(RES / "tier_c")
+    tasks = [("permuted", "Permuted MNIST"), ("randlabel", "Rand.\\ labels"), ("randlabel_hard", "Rand.\\ labels (hard)"),
+             ("cifar_randlabel", "CIFAR rand.\\ labels"), ("cifar_labelperm", "CIFAR label perm.")]
+    tasks = [t for t in tasks if t[0] in d]
+    arms = ["ReLU", "LReLU-0.01", "LReLU-0.3", "PReLU", "RReLU", "GELU", "ReLU-ReDo", "DARL-B", "DARL-B-tuned",
+            "DARL-N-tuned", "Shuffle-tuned", "Random-iid", "Inverse"]
+    ref = "DARL-B-tuned"
+    tests = {t: tests_vs(d[t], ref, [a for a in arms if a in d[t]], ["last_acc"]) for t, _ in tasks}
+    names = {"DARL-B-tuned": r"\textbf{DARL-tuned}", "DARL-N-tuned": "Noisy-DARL-tuned",
+             "Shuffle-tuned": "Control: shuffled (tuned)", "Random-iid": "Control: random", "Inverse": "Control: inverse"}
+    lines = [r"\begin{table}[t]\centering\footnotesize\setlength{\tabcolsep}{4pt}",
+             r"\caption{Tier C: accuracy on the last 10\% of tasks (mean over 10 seeds; dead-unit fraction at the end "
+             r"in parentheses). $^{\dagger}$/$^{*}$: significantly higher/lower than DARL-tuned (paired Wilcoxon, "
+             r"Holm-corrected, $p<0.05$). -- : not run.}\label{tab:tierC}",
+             r"\begin{tabular}{l" + "c" * len(tasks) + "}", r"\toprule",
+             "Arm & " + " & ".join(n for _, n in tasks) + r"\\", r"\midrule"]
+    for a in arms:
+        cells = []
+        for t, _ in tasks:
+            if a not in d[t]:
+                cells.append("--")
+                continue
+            r = list(d[t][a].values())
+            acc = np.mean([x["last_acc"] for x in r])
+            dead = np.mean([x["final_dead_frac"] for x in r])
+            cells.append(f"{acc:.3f}" + mark(tests[t].get((a, "last_acc")), better_low=False) + f" ({dead:.2f})")
+        lines.append(names.get(a, a) + " & " + " & ".join(cells) + r"\\")
+    lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
+    (OUT / "tier_c.tex").write_text("\n".join(lines) + "\n")
+
+
+if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
+    tier_a_main()
+    tier_c()
+    print("wrote", sorted(p.name for p in OUT.glob("*.tex")))
