@@ -46,6 +46,22 @@ def device() -> torch.device:
     return torch.device("cpu")
 
 
+class RReLU(nn.Module):
+    """nn.RReLU semantics (slope ~ U(lower, upper) per element in training, mean slope
+    in eval) written with basic ops, because aten::rrelu_with_noise has no MPS kernel."""
+
+    def __init__(self, lower: float = 1 / 8, upper: float = 1 / 3):
+        super().__init__()
+        self.lower, self.upper = lower, upper
+
+    def forward(self, x):
+        if self.training:
+            a = torch.empty_like(x).uniform_(self.lower, self.upper)
+        else:
+            a = (self.lower + self.upper) / 2
+        return torch.where(x >= 0, x, a * x)
+
+
 class PlainCNN(nn.Module):
     def __init__(self, arm: str, bn: bool, seed: int):
         super().__init__()
@@ -58,7 +74,8 @@ class PlainCNN(nn.Module):
                 continue
             self.convs.append(nn.Conv2d(c_in, c, 3, padding=1, bias=not bn))
             self.norms.append(nn.BatchNorm2d(c) if bn else nn.Identity())
-            self.acts.append(arms.make(arm, c, int(act_seeds[i])))
+            act = arms.make(arm, c, int(act_seeds[i]))
+            self.acts.append(RReLU(act.lower, act.upper) if isinstance(act, nn.RReLU) else act)
             c_in = c
         self.head = nn.Linear(c_in, 10)
 
