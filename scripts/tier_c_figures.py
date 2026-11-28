@@ -16,7 +16,7 @@ ROOT = REPO / "results" / "tier_c"
 ARMS = [("ReLU", "#7f7f7f"), ("ReLU-ReDo", "#2ca02c"), ("RReLU", "#9467bd"), ("LReLU-0.3", "#8c564b"),
         ("Inverse", "#d62728"), ("Shuffle-tuned", "#1f77b4"), ("DARL-B", "#ffbf80"), ("DARL-B-tuned", "#ff7f0e")]
 YLAB = {"permuted": "test accuracy on task", "randlabel": "train accuracy on task (fit)",
-        "randlabel_hard": "train accuracy on task (fit)"}
+        "randlabel_hard": "train accuracy on task (fit)", "cifar_randlabel": "train accuracy on task (fit)", "cifar_labelperm": "test accuracy on task"}
 
 
 def curves(task, arm, key):
@@ -29,7 +29,7 @@ def curves(task, arm, key):
 
 
 def main():
-    for task in ("randlabel_hard", "randlabel", "permuted"):
+    for task in ("randlabel_hard", "randlabel", "permuted", "cifar_randlabel", "cifar_labelperm"):
         fig, ax = plt.subplots(1, 2, figsize=(11, 3.8))
         for arm, col in ARMS:
             for i, key in enumerate(("acc", "dead_frac")):
