@@ -222,6 +222,10 @@ class DARL(nn.Module):
 
         # Training loop sets this through ``darl_tracking`` (decision D4).
         self.update_enabled = False
+        # DARL-anneal (proposal Sec. 3.4, C5): units with D <= anneal_tau get their slope
+        # scaled by (1 - anneal_level); level 1 makes them exact ReLUs. Off by default.
+        self.anneal_level = 0.0
+        self.anneal_tau = 0.01
 
         self.register_buffer(
             "D", torch.full((num_units,), float(d_init), dtype=torch.float32)
@@ -270,7 +274,14 @@ class DARL(nn.Module):
             return darl_slope(1.0 - self.D, self.alpha_min, self.alpha_max, self.p).detach()
         if self.control == "random":  # eval slope: mean of U(alpha_min, alpha_max)
             return torch.full_like(self.D, 0.5 * (self.alpha_min + self.alpha_max))
-        return darl_slope(self.D, self.alpha_min, self.alpha_max, self.p).detach()
+        return self._anneal(darl_slope(self.D, self.alpha_min, self.alpha_max, self.p)).detach()
+
+    def _anneal(self, alpha: torch.Tensor) -> torch.Tensor:
+        """DARL-anneal: drive the slope of healthy units (D <= anneal_tau) towards 0."""
+        if self.anneal_level <= 0.0 or self.control not in (None, "noise"):
+            return alpha
+        healthy = self.D.to(alpha.device) <= self.anneal_tau
+        return torch.where(healthy, alpha * (1.0 - float(self.anneal_level)), alpha)
 
     def applied_alpha(self, training_step: bool = False) -> torch.Tensor:
         """Slopes actually applied: permuted for control="shuffle"."""
@@ -332,7 +343,7 @@ class DARL(nn.Module):
             if tracked_step:
                 eps = torch.randn(self.num_units, generator=self._gen).to(alpha.device)
                 alpha = (alpha + self.noise_std * eps).clamp(self.alpha_min, self.alpha_max)
-            return alpha
+            return self._anneal(alpha)
         if self.control == "shuffle":
             if tracked_step:  # fresh uniform permutation every ``shuffle_every`` steps
                 if (int(self.num_updates) - 1) % self.shuffle_every == 0:  # D already updated this step
@@ -341,7 +352,8 @@ class DARL(nn.Module):
             else:
                 perm = self.eval_perm
             alpha = alpha[perm.to(alpha.device)]
-        return alpha
+            return alpha
+        return self._anneal(alpha)
 
     # ---------------------------------------------------------------- forward
     def forward(self, z: torch.Tensor) -> torch.Tensor:

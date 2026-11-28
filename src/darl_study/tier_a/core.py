@@ -208,6 +208,8 @@ def measure(model: MLP, data, cfg: Dict[str, Any], epoch: int, full: bool) -> Di
         rec["dormant_10"] = float((score <= 0.1).float().mean())
         rec["dead_layer"] = int(bool(dead.all(1).any()))
         rec["sparsity"] = float(torch.stack([(h == 0).float().mean() for h in post]).mean())
+        zeros = torch.stack([(h == 0).float().mean(0) for h in post])  # (L, W) per-unit zero rate
+        rec["live_sparsity"] = float(zeros[~dead].mean()) if (~dead).any() else None
         std_o, std_t = out.double().std(0, unbiased=False), yt.double().std(0, unbiased=False)
         rec["out_std_ratio"] = float((std_o / std_t).max())
         rec["collapsed"] = int(bool((std_o < cfg["collapse_std_frac"] * std_t).all()))
@@ -286,6 +288,13 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     x, y = data["train"]
     n, bs = x.shape[0], cfg["batch_size"]
     epochs, every = cfg["epochs"], cfg["eval_every"]
+    # DARL-anneal (proposal C5/H4): after the main schedule, train anneal_epochs more while the
+    # slope of healthy DARL units (D <= anneal_tau) ramps linearly to 0 over the first half.
+    n_anneal = int(cfg.get("anneal_epochs", 0))
+    main_epochs, epochs = epochs, epochs + n_anneal
+    pre_anneal = None
+    for m in darl:
+        m.anneal_tau = float(cfg.get("anneal_tau", 0.01))
 
     alpha_sum = torch.zeros(len(adaptive), dtype=torch.float64)
     prev_alpha = torch.stack([m.alpha for m in adaptive]) if adaptive else None
@@ -300,6 +309,12 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     try:
         record(0)
         for epoch in range(1, epochs + 1):
+            if n_anneal and epoch > main_epochs:
+                if pre_anneal is None:
+                    pre_anneal = measure(model, data, cfg, main_epochs, full=True)
+                level = min(1.0, (epoch - main_epochs) / max(1, n_anneal // 2))
+                for m in darl:
+                    m.anneal_level = level
             perm = torch.randperm(n, generator=order)
             for i in range(0, n, bs):
                 idx = perm[i:i + bs]
@@ -341,6 +356,8 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
         res["final"].update({"success": int(fin["test_mse"] < cfg["success_mse"]),
                              "revival_rate": rate, "revived": n_rev, "dead_unit_checks": n_dead})
         res["final"]["dead_units"] = fin["dead"]
+        if pre_anneal is not None:
+            res["pre_anneal"] = {k: v for k, v in pre_anneal.items() if k != "dead"}
     res["curve"] = [{k: h[k] for k in ("epoch", "test_mse", "dead_frac", "dormant_025", "collapsed")}
                     for h in history]
     if use_redo:

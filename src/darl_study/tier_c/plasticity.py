@@ -24,8 +24,10 @@ so every arm sees the identical task sequence for a given seed (paired design).
 
 from __future__ import annotations
 
+import json
 import math
 import time
+from pathlib import Path
 from typing import Any, Dict, List
 
 import numpy as np
@@ -49,6 +51,46 @@ TASKS = {
                             batch=32, lr=1e-3, redo_every=1560),
 }
 WIDTH, DEPTH = 256, 4  # 4 hidden layers of 256 units
+REPO = Path(__file__).resolve().parents[3]
+
+
+class NormMLP(MLP):
+    """MLP with LayerNorm between each hidden affine map and its rectifier (H5).
+    ``pre`` returned by forward_full is the normalised input of the rectifier."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.norms = nn.ModuleList(nn.LayerNorm(l.out_features) for l in self.linears[:-1])
+
+    def forward_full(self, x):
+        h, pre, post = x, [], []
+        for lin, nrm, act in zip(self.linears[:-1], self.norms, self.acts):
+            z = nrm(lin(h))
+            h = act(z)
+            pre.append(z)
+            post.append(h)
+        return self.linears[-1](h), pre, post
+
+    def forward(self, x):
+        h = x
+        for lin, nrm, act in zip(self.linears[:-1], self.norms, self.acts):
+            h = act(nrm(lin(h)))
+        return self.linears[-1](h)
+
+
+def _control_acts(cfg: Dict[str, Any], task: str, seed: int) -> List[nn.Module]:
+    """Paired causal controls (proposal Sec. 3.5) built from the source DARL run with the SAME seed:
+    slope_matched = LeakyReLU with the source's per-layer mean slope over units and steps;
+    frozen = each unit's final source slope, fixed from step 0."""
+    src = REPO / "results" / cfg["source_name"] / task / cfg["source_arm"] / f"seed_{seed:04d}.json"
+    r = json.loads(src.read_text())
+    assert r["status"] == "completed", src
+    if cfg["control"] == "slope_matched":
+        return [nn.LeakyReLU(float(a)) for a in r["darl"]["alpha_time_mean_layers"]]
+    if cfg["control"] == "frozen":
+        base = arms.DARL_TUNED if cfg["source_arm"].endswith("tuned") else arms.DARL_DEFAULT
+        return [DARL(WIDTH, **base, control="frozen", frozen_alpha=a) for a in r["darl"]["alpha_final"]]
+    raise ValueError(cfg["control"])
 
 
 def _seeds(s: int) -> Dict[str, int]:
@@ -57,11 +99,12 @@ def _seeds(s: int) -> Dict[str, int]:
             for n, k in zip(("init", "order", "act", "task"), kids)}
 
 
-def build(arm: str, seed: int, d_in: int = 784) -> MLP:
+def build(arm: str, seed: int, d_in: int = 784, acts=None, norm: str = "none") -> MLP:
     sd = _seeds(seed)
     act_seeds = np.random.SeedSequence(sd["act"]).generate_state(DEPTH)
-    acts = [arms.make(arm, WIDTH, int(act_seeds[l])) for l in range(DEPTH)]
-    model = MLP(d_in, 10, DEPTH + 1, WIDTH, acts)
+    if acts is None:
+        acts = [arms.make(arm, WIDTH, int(act_seeds[l])) for l in range(DEPTH)]
+    model = (NormMLP if norm == "layer" else MLP)(d_in, 10, DEPTH + 1, WIDTH, acts)
     g = torch.Generator().manual_seed(sd["init"])
     with torch.no_grad():
         for lin in model.linears:  # He normal, zero bias (same for every arm)
@@ -101,12 +144,16 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     probe_idx = torch.from_numpy(task_rng.permutation(len(xte))[: cfg["n_probe"]])
     xp_base, yp_base = xte[probe_idx], data["test"][1][probe_idx]
 
-    model = build(arm, seed, xtr.shape[1])
+    acts = _control_acts(cfg, task, seed) if "control" in cfg else None
+    model = build(arm, seed, xtr.shape[1], acts=acts, norm=cfg.get("norm", "none"))
     torch.manual_seed(sd["act"])  # RReLU draws from the global stream
     opt = torch.optim.Adam(model.parameters(), lr=cfg["lr"])
     order = torch.Generator().manual_seed(sd["order"])
     redo_gen = torch.Generator().manual_seed(sd["act"] + 1)
-    use_redo = arms.uses_redo(arm)
+    use_redo = arms.uses_redo(arm) if "control" not in cfg else False
+    darl_mods = [m for m in model.acts if isinstance(m, DARL)]
+    adaptive = [m for m in darl_mods if m.control != "frozen"]
+    alpha_sum = torch.zeros(len(adaptive), dtype=torch.float64)
     n, bs, step, n_redo = cfg["n_train"], cfg["batch"], 0, 0
     per_task: List[Dict[str, Any]] = []
     prev_dead = None
@@ -139,6 +186,8 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
                     opt.step()
                     losses.append(float(loss.detach()))
                     step += 1
+                    if adaptive:
+                        alpha_sum += torch.stack([m.applied_alpha(True).double().mean() for m in adaptive])
                     if use_redo and step % cfg["redo_every"] == 0:
                         n_redo += redo_(model, opt, x[:2000], 0.025, redo_gen)
             pr = _probe(model, xp, yp)
@@ -165,4 +214,7 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     darl = [m for m in model.acts if isinstance(m, DARL)]
     if darl:
         res["alpha_mean_final"] = float(torch.cat([m.applied_alpha() for m in darl]).mean())
+        res["darl"] = {"alpha_final": [m.applied_alpha().double().tolist() for m in darl]}
+        if adaptive and step:
+            res["darl"]["alpha_time_mean_layers"] = (alpha_sum / step).tolist()
     return res

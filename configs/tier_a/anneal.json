@@ -1,0 +1,86 @@
+{
+  "name": "anneal",
+  "_note": "H4 test (proposal C5/H4). Fixed before any anneal result was seen: anneal_epochs=200 (10% of training), anneal_tau=0.01, ramp over the first 100 epochs. Seeds 100-149 (fresh, as the mechanism study). All arms trained 2200 epochs so the comparison is length-matched.",
+  "seeds": {
+    "start": 100,
+    "count": 50
+  },
+  "settings": [
+    {
+      "name": "S1-abs-L10-W2",
+      "target": "abs",
+      "n_layers": 10,
+      "width": 2
+    },
+    {
+      "name": "S2-abs-L20-W4",
+      "target": "abs",
+      "n_layers": 20,
+      "width": 4
+    },
+    {
+      "name": "S3-abs2d-L20-W4",
+      "target": "abs2d",
+      "n_layers": 20,
+      "width": 4
+    }
+  ],
+  "train": {
+    "anneal_epochs": 200,
+    "anneal_tau": 0.01
+  },
+  "tuned_slopes": "configs/tier_a/tuned_slopes.json",
+  "arms": [
+    {
+      "name": "ReLU-He",
+      "activation": "relu",
+      "init": "he"
+    },
+    {
+      "name": "LReLU-0.01",
+      "activation": "leaky_relu",
+      "act_kwargs": {
+        "negative_slope": 0.01
+      },
+      "init": "he"
+    },
+    {
+      "name": "DARL-B",
+      "activation": "darl",
+      "init": "he",
+      "act_kwargs": {
+        "alpha_min": 0.01,
+        "alpha_max": 0.3,
+        "p": 2.0,
+        "rho": 0.99,
+        "signal": "B"
+      }
+    },
+    {
+      "name": "DARL-B-tuned",
+      "activation": "darl",
+      "init": "he",
+      "act_kwargs": {
+        "alpha_min": 0.01,
+        "alpha_max": 0.6,
+        "p": 1.0,
+        "rho": 0.9,
+        "signal": "B"
+      }
+    },
+    {
+      "name": "Noise-0.05",
+      "activation": "darl",
+      "init": "he",
+      "act_kwargs": {
+        "alpha_min": 0.01,
+        "alpha_max": 0.3,
+        "p": 2.0,
+        "rho": 0.99,
+        "signal": "B",
+        "control": "noise",
+        "noise_std": 0.05
+      }
+    }
+  ]
+}
