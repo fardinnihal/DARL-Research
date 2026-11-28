@@ -1,0 +1,52 @@
+"""Arms shared by Tiers B (vision) and C (plasticity).
+
+Every arm is a name -> (activation factory, uses_redo). DARL hyperparameters:
+    default  (proposal):            alpha_min 0.01, alpha_max 0.3, p 2, rho 0.99, signal B
+    tuned    (Tier A ablation best, chosen on seeds 0-9 of Tier A only, never on
+              the tasks below):     alpha_min 0.01, alpha_max 0.6, p 1, rho 0.9,  signal B
+"""
+
+from __future__ import annotations
+
+from typing import Callable, Dict, Tuple
+
+from torch import nn
+
+from darl_study.activations import DARL
+
+DARL_DEFAULT = dict(alpha_min=0.01, alpha_max=0.3, p=2.0, rho=0.99, signal="B")
+DARL_TUNED = dict(alpha_min=0.01, alpha_max=0.6, p=1.0, rho=0.9, signal="B")
+
+Factory = Callable[[int, int], nn.Module]  # (num_units, rng seed) -> module
+
+
+def _darl(base, **kw) -> Factory:
+    def f(n: int, seed: int) -> nn.Module:
+        extra = {"shuffle_seed": seed} if kw.get("control") else {}
+        return DARL(n, **base, **kw, **extra)
+    return f
+
+
+ARMS: Dict[str, Tuple[Factory, bool]] = {
+    "ReLU": (lambda n, s: nn.ReLU(), False),
+    "LReLU-0.01": (lambda n, s: nn.LeakyReLU(0.01), False),
+    "LReLU-0.1": (lambda n, s: nn.LeakyReLU(0.1), False),
+    "PReLU": (lambda n, s: nn.PReLU(n, init=0.25), False),
+    "RReLU": (lambda n, s: nn.RReLU(), False),
+    "GELU": (lambda n, s: nn.GELU(), False),
+    "ReLU-ReDo": (lambda n, s: nn.ReLU(), True),
+    "DARL-B": (_darl(DARL_DEFAULT), False),
+    "DARL-B-tuned": (_darl(DARL_TUNED), False),
+    "Shuffle": (_darl(DARL_DEFAULT, control="shuffle"), False),
+    "Shuffle-tuned": (_darl(DARL_TUNED, control="shuffle"), False),
+    "Random-iid": (_darl(DARL_DEFAULT, control="random"), False),
+    "Inverse": (_darl(DARL_DEFAULT, control="inverse"), False),
+}
+
+
+def make(arm: str, n: int, seed: int) -> nn.Module:
+    return ARMS[arm][0](n, seed)
+
+
+def uses_redo(arm: str) -> bool:
+    return ARMS[arm][1]

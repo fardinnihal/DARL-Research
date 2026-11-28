@@ -106,7 +106,7 @@ def _make_act(name: str, width: int, layer: int, kw: Dict[str, Any], shuffle_see
     if name == "prelu":
         return nn.PReLU(width, init=0.25)
     if name == "rrelu":
-        return nn.RReLU()  # lower 1/8, upper 1/3 (PyTorch defaults); mean slope at eval
+        return nn.RReLU(**kw)  # default lower 1/8, upper 1/3 (PyTorch); mean slope at eval
     if name in ("elu", "selu", "gelu", "silu", "mish"):
         return {"elu": nn.ELU, "selu": nn.SELU, "gelu": nn.GELU, "silu": nn.SiLU, "mish": nn.Mish}[name]()
     if name == "smooth_leaky":
@@ -115,7 +115,7 @@ def _make_act(name: str, width: int, layer: int, kw: Dict[str, Any], shuffle_see
         if "frozen_alpha_layers" in kw:  # per-unit frozen control
             kw["frozen_alpha"] = kw.pop("frozen_alpha_layers")[layer]
             kw["control"] = "frozen"
-        if kw.get("control") == "shuffle":
+        if kw.get("control") in ("shuffle", "noise", "random", "random_fixed"):
             kw["shuffle_seed"] = shuffle_seed
         return DARL(width, **kw)
     raise ValueError(f"unknown activation {name!r}; choose from {ACTIVATIONS}")
@@ -200,6 +200,10 @@ def measure(model: MLP, data, cfg: Dict[str, Any], epoch: int, full: bool) -> Di
         score = s / (s.mean(1, keepdim=True) + 1e-8)
         rec["dead"] = dead.int().tolist()
         rec["dead_frac"] = float(dead.float().mean())
+        # linear-regime units: one sign on every test input -> contribute no kink
+        pos = torch.stack([(z > 0).all(0) for z in pre])
+        rec["always_pos_frac"] = float(pos.float().mean())
+        rec["kink_frac"] = float((~dead & ~pos).float().mean())
         rec["dormant_025"] = float((score <= 0.025).float().mean())
         rec["dormant_10"] = float((score <= 0.1).float().mean())
         rec["dead_layer"] = int(bool(dead.all(1).any()))
@@ -211,6 +215,10 @@ def measure(model: MLP, data, cfg: Dict[str, Any], epoch: int, full: bool) -> Di
         darl = [m for m in model.acts if isinstance(m, DARL)]
         if darl:
             rec["alpha_mean_layers"] = [float(m.alpha.mean()) for m in darl]
+            if len(darl) == dead.shape[0]:
+                a = torch.stack([m.applied_alpha(False) for m in darl])
+                rec["dead_alpha_mean"] = float(a[dead].mean()) if dead.any() else None
+                rec["alive_alpha_mean"] = float(a[~dead].mean()) if (~dead).any() else None
         if not all(math.isfinite(v) for v in (rec["test_mse"], rec["out_std_ratio"])):
             raise FloatingPointError("non-finite measurement")
         return rec
