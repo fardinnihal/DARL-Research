@@ -42,6 +42,11 @@ TASKS = {
     "permuted": dict(n_tasks=100, n_train=10000, n_probe=2000, epochs=1, batch=16, lr=1e-3, redo_every=625),
     "randlabel": dict(n_tasks=30, n_train=1200, n_probe=1200, epochs=20, batch=32, lr=1e-3, redo_every=375),
     "randlabel_hard": dict(n_tasks=50, n_train=4000, n_probe=4000, epochs=10, batch=32, lr=1e-3, redo_every=625),
+    # second domain: CIFAR-10 images (flattened, 3072-d), same MLP
+    "cifar_randlabel": dict(data="cifar10", n_tasks=30, n_train=4000, n_probe=4000, epochs=10, batch=32, lr=1e-3,
+                            redo_every=625),
+    "cifar_labelperm": dict(data="cifar10", kind="labelperm", n_tasks=30, n_train=10000, n_probe=2000, epochs=5,
+                            batch=32, lr=1e-3, redo_every=1560),
 }
 WIDTH, DEPTH = 256, 4  # 4 hidden layers of 256 units
 
@@ -52,11 +57,11 @@ def _seeds(s: int) -> Dict[str, int]:
             for n, k in zip(("init", "order", "act", "task"), kids)}
 
 
-def build(arm: str, seed: int) -> MLP:
+def build(arm: str, seed: int, d_in: int = 784) -> MLP:
     sd = _seeds(seed)
     act_seeds = np.random.SeedSequence(sd["act"]).generate_state(DEPTH)
     acts = [arms.make(arm, WIDTH, int(act_seeds[l])) for l in range(DEPTH)]
-    model = MLP(784, 10, DEPTH + 1, WIDTH, acts)
+    model = MLP(d_in, 10, DEPTH + 1, WIDTH, acts)
     g = torch.Generator().manual_seed(sd["init"])
     with torch.no_grad():
         for lin in model.linears:  # He normal, zero bias (same for every arm)
@@ -83,16 +88,20 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     cfg = {**TASKS[task], **spec.get("override", {})}
     t0 = time.perf_counter()
     sd = _seeds(seed)
-    data = load("mnist")
-    xtr = data["train"][0].reshape(-1, 784).float() / 255.0
-    xte = data["test"][0].reshape(-1, 784).float() / 255.0
+    data = load(cfg.get("data", "mnist"))
+    xtr = data["train"][0].flatten(1).float() / 255.0
+    xte = data["test"][0].flatten(1).float() / 255.0
+    if cfg.get("data") == "cifar10":  # per-channel-free global standardisation
+        mu, sd_ = xtr.mean(), xtr.std()
+        xtr, xte = (xtr - mu) / sd_, (xte - mu) / sd_
+    kind = cfg.get("kind", "permuted" if task == "permuted" else "randlabel")
     task_rng = np.random.RandomState(sd["task"] % 2**32)
     sub = torch.from_numpy(task_rng.permutation(len(xtr))[: cfg["n_train"]])
     x_base, y_base = xtr[sub], data["train"][1][sub]
     probe_idx = torch.from_numpy(task_rng.permutation(len(xte))[: cfg["n_probe"]])
     xp_base, yp_base = xte[probe_idx], data["test"][1][probe_idx]
 
-    model = build(arm, seed)
+    model = build(arm, seed, xtr.shape[1])
     torch.manual_seed(sd["act"])  # RReLU draws from the global stream
     opt = torch.optim.Adam(model.parameters(), lr=cfg["lr"])
     order = torch.Generator().manual_seed(sd["order"])
@@ -105,7 +114,11 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     status = "completed"
     try:
         for t in range(cfg["n_tasks"]):
-            if task == "permuted":  # randlabel / randlabel_hard share the else branch
+            if kind == "labelperm":  # real images, class->label mapping reshuffled each task
+                cmap = torch.from_numpy(task_rng.permutation(10)).long()
+                x, y = x_base, cmap[y_base]
+                xp, yp = xp_base, cmap[yp_base]
+            elif kind == "permuted":
                 perm = torch.from_numpy(task_rng.permutation(784))
                 x, y = x_base[:, perm], y_base
                 xp, yp = xp_base[:, perm], yp_base
