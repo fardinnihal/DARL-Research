@@ -1,0 +1,20 @@
+\begin{table}[t]\centering\footnotesize
+\caption{Tier B: CIFAR-10, 13-layer CNN, 20 epochs. Test accuracy, mean $\pm$ s.d.\ over seeds (plain: 3, BN: 2). No arm has dead channels at the end of training.}\label{tab:tierB}
+\begin{tabular}{lcc}
+\toprule
+Arm & Plain & BatchNorm\\
+\midrule
+ReLU & 0.861 $\pm$ 0.003 & 0.889 $\pm$ 0.003\\
+LReLU-0.01 & 0.861 $\pm$ 0.002 & 0.891 $\pm$ 0.000\\
+PReLU & 0.880 $\pm$ 0.002 & 0.888 $\pm$ 0.000\\
+RReLU & 0.880 $\pm$ 0.003 & 0.887 $\pm$ 0.000\\
+GELU & 0.876 $\pm$ 0.001 & 0.890 $\pm$ 0.001\\
+ReLU-ReDo & 0.862 $\pm$ 0.001 & 0.889 $\pm$ 0.003\\
+\textbf{DARL-B} & 0.863 $\pm$ 0.003 & 0.888 $\pm$ 0.001\\
+DARL-tuned & 0.861 $\pm$ 0.001 & 0.888 $\pm$ 0.001\\
+Noisy-DARL & 0.860 $\pm$ 0.001 & 0.887 $\pm$ 0.001\\
+Control: shuffled & 0.860 $\pm$ 0.001 & 0.888 $\pm$ 0.001\\
+Control: random & 0.869 $\pm$ 0.003 & 0.888 $\pm$ 0.001\\
+\bottomrule
+\end{tabular}
+\end{table}
