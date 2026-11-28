@@ -31,6 +31,7 @@ ARMS: Dict[str, Tuple[Factory, bool]] = {
     "ReLU": (lambda n, s: nn.ReLU(), False),
     "LReLU-0.01": (lambda n, s: nn.LeakyReLU(0.01), False),
     "LReLU-0.1": (lambda n, s: nn.LeakyReLU(0.1), False),
+    "LReLU-0.3": (lambda n, s: nn.LeakyReLU(0.3), False),
     "PReLU": (lambda n, s: nn.PReLU(n, init=0.25), False),
     "RReLU": (lambda n, s: nn.RReLU(), False),
     "GELU": (lambda n, s: nn.GELU(), False),
@@ -41,6 +42,7 @@ ARMS: Dict[str, Tuple[Factory, bool]] = {
     "Shuffle-tuned": (_darl(DARL_TUNED, control="shuffle"), False),
     "Random-iid": (_darl(DARL_DEFAULT, control="random"), False),
     "Inverse": (_darl(DARL_DEFAULT, control="inverse"), False),
+    "Random-fixed": (_darl(DARL_DEFAULT, control="random_fixed"), False),
 }
 
 

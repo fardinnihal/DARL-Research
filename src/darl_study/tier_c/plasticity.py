@@ -6,7 +6,8 @@ Two task sequences, both on MNIST (images scaled to [0, 1], flattened):
              applies a fresh random pixel permutation to a fixed 10,000-image
              training subset; one pass, batch 16. Score of task t: accuracy on
              2,000 test images under the same permutation, after training on t.
-  randlabel  Random-label memorisation (Kumar et al. 2021; Lyle et al. 2023). Task
+  randlabel  (and randlabel_hard: 4,000 images, 10 epochs, 50 tasks, no ceiling)
+             Random-label memorisation (Kumar et al. 2021; Lyle et al. 2023). Task
              t gives a fixed 1,200-image subset fresh uniformly random labels;
              20 epochs, batch 32. Score of task t: final TRAIN accuracy
              (ability to fit new targets = plasticity).
@@ -40,6 +41,7 @@ from darl_study.tier_a.core import MLP, redo_
 TASKS = {
     "permuted": dict(n_tasks=100, n_train=10000, n_probe=2000, epochs=1, batch=16, lr=1e-3, redo_every=625),
     "randlabel": dict(n_tasks=30, n_train=1200, n_probe=1200, epochs=20, batch=32, lr=1e-3, redo_every=375),
+    "randlabel_hard": dict(n_tasks=50, n_train=4000, n_probe=4000, epochs=10, batch=32, lr=1e-3, redo_every=625),
 }
 WIDTH, DEPTH = 256, 4  # 4 hidden layers of 256 units
 
@@ -103,7 +105,7 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     status = "completed"
     try:
         for t in range(cfg["n_tasks"]):
-            if task == "permuted":
+            if task == "permuted":  # randlabel / randlabel_hard share the else branch
                 perm = torch.from_numpy(task_rng.permutation(784))
                 x, y = x_base[:, perm], y_base
                 xp, yp = xp_base[:, perm], yp_base

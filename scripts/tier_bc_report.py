@@ -20,8 +20,8 @@ from darl_study.tier_a.stats import bootstrap_ci, holm, paired_test  # noqa: E40
 
 METRICS = {"b": ["test_acc", "dead_frac", "dormant_frac", "max_dead_frac"],
            "c": ["last_acc", "mean_acc", "plasticity_drop", "final_dead_frac", "final_dormant_frac"]}
-ORDER = ["ReLU", "LReLU-0.01", "LReLU-0.1", "PReLU", "RReLU", "GELU", "ReLU-ReDo", "DARL-B", "DARL-B-tuned",
-         "Shuffle", "Shuffle-tuned", "Random-iid", "Inverse"]
+ORDER = ["ReLU", "LReLU-0.01", "LReLU-0.1", "LReLU-0.3", "PReLU", "RReLU", "GELU", "ReLU-ReDo", "DARL-B", "DARL-B-tuned",
+         "Shuffle", "Shuffle-tuned", "Random-iid", "Random-fixed", "Inverse"]
 
 
 def main():
