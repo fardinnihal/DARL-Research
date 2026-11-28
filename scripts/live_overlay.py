@@ -17,7 +17,7 @@ RES = REPO / "results"
 PROG = re.compile(r"^\[\s*(\d+)/(\d+)\].*elapsed ([\d.]+)m eta ([\d.]+)m")
 TODO = re.compile(r"runs to do")
 JOBS = [("A  mechanism (CPU)", RES / "tier_a_mechanism.log"),
-        ("C  plasticity (CPU)", RES / "tier_c.log"),
+        ("C  plasticity (CPU)", RES / "tier_c2.log"),
         ("B  vision CIFAR-10 (GPU)", RES / "tier_b.log")]
 _cache = {}
 
@@ -66,8 +66,8 @@ def previews():
                ("S1-abs-L10-W2", "S2-abs-L20-W4", "S3-abs2d-L20-W4")])
         for arm in ("ReLU-He", "DARL-B", "DARL-B-tuned", "Shuffle-k1", "Random-iid", "Inverse", "ReLU-ReDo")]))
     c = RES / "tier_c"
-    out.append(("Tier C plasticity — last-task acc (randlabel / permuted)", [
-        (arm, [mean_of(c / t / arm, "summary", "last_acc") for t in ("randlabel", "permuted")])
+    out.append(("Tier C plasticity — last-task acc (randlabel-hard / randlabel)", [
+        (arm, [mean_of(c / t / arm, "summary", "last_acc") for t in ("randlabel_hard", "randlabel")])
         for arm in ("ReLU", "LReLU-0.01", "ReLU-ReDo", "DARL-B", "DARL-B-tuned", "Shuffle", "Random-iid")]))
     b = RES / "tier_b"
     out.append(("Tier B CIFAR-10 — test acc (plain / BN)", [
