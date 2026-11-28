@@ -16,8 +16,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 RES = REPO / "results"
 LOGS = [("Main", RES / "tier_a_main.log", "main"), ("Ablation", RES / "tier_a_ablation.log", "ablation")]
+EXP_ARMS = {
+    "main": ["ReLU-He", "LReLU-0.01", "PReLU", "ReLU-ReDo", "DARL-B", "Ctl-SlopeMatched", "Ctl-Frozen", "Ctl-Shuffle"],
+    "mechanism": ["ReLU-He", "RReLU", "ReLU-ReDo", "DARL-B", "Shuffle-k1", "Shuffle-k100", "Inverse",
+                  "Noise-0.1", "Random-iid", "Random-fixed", "DARL-B-tuned", "Shuffle-tuned"],
+}
 SETTINGS = ["S1-abs-L10-W2", "S2-abs-L20-W4", "S3-abs2d-L20-W4"]
-ARMS = ["ReLU-He", "LReLU-0.01", "PReLU", "ReLU-ReDo", "DARL-B", "Ctl-SlopeMatched", "Ctl-Frozen", "Ctl-Shuffle"]
+EXP, ARMS = "main", None  # set in __main__
 PROG = re.compile(r"^\[\s*(\d+)/(\d+)\]\s+(\S+)\s+(\S+)\s+seed\s+(\d+)\s+(\S+).*elapsed ([\d.]+)m eta ([\d.]+)m")
 PHASE = re.compile(r"^\[(\w+)\] phase (\d): (\d+) runs to do")
 
@@ -61,13 +66,13 @@ def status():
 
 
 def table():
-    """{setting: {arm: (n, mean dead frac, collapse rate)}} over finished main runs."""
+    """{setting: {arm: (n, mean dead frac, collapse rate)}} over finished runs of EXP."""
     out = {}
     for s in SETTINGS:
         row = {}
         for a in ARMS:
             vals = []
-            for f in (RES / "tier_a" / "main" / s / a).glob("seed_*.json"):
+            for f in (RES / "tier_a" / EXP / s / a).glob("seed_*.json"):
                 key = str(f)
                 if key not in _cache:
                     try:
@@ -124,7 +129,7 @@ def overlay(every):
     root.overrideredirect(True)
     root.configure(bg=BG)
     W = 520
-    root.geometry(f"{W}x360+{root.winfo_screenwidth() - W - 24}+48")
+    root.geometry(f"{W}x{200 + 20 * len(ARMS)}+{root.winfo_screenwidth() - W - 24}+48")
 
     mono = tkfont.Font(family="Menlo", size=11)
     small = tkfont.Font(family="Menlo", size=10)
@@ -141,7 +146,7 @@ def overlay(every):
     cv.pack(fill="x", padx=12, pady=4)
     info = tk.Label(root, font=small, fg=DIM, bg=BG, anchor="w", justify="left")
     info.pack(fill="x", padx=12)
-    tbl = tk.Text(root, font=mono, fg=FG, bg=BG, height=12, bd=0, highlightthickness=0, wrap="none")
+    tbl = tk.Text(root, font=mono, fg=FG, bg=BG, height=len(ARMS) + 2, bd=0, highlightthickness=0, wrap="none")
     tbl.pack(fill="both", expand=True, padx=12, pady=(6, 4))
     tbl.tag_configure("dim", foreground=DIM)
     tbl.tag_configure("darl", foreground=RED)
@@ -168,7 +173,7 @@ def overlay(every):
                 v = tb[s].get(a)
                 cells.append(f"{v[1]:.2f}/{v[2]:3.0%}" if v else "   –    ")
             tbl.insert("end", f"{a:<17}" + "  ".join(f"{c:>8}" for c in cells) + "\n",
-                       "darl" if a == "DARL-B" else ())
+                       "darl" if a.startswith("DARL") else ())
         tbl.config(state="disabled")
         root.after(every * 1000, refresh)
 
@@ -180,5 +185,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--text", action="store_true")
     ap.add_argument("--every", type=int, default=5, help="refresh interval in seconds")
+    ap.add_argument("--exp", default="main", choices=sorted(EXP_ARMS))
     a = ap.parse_args()
+    EXP, ARMS = a.exp, EXP_ARMS[a.exp]
+    if a.exp != "main":
+        LOGS[:] = [(a.exp.capitalize(), RES / f"tier_a_{a.exp}.log", a.exp)]
     text_loop(a.every) if a.text else overlay(a.every)

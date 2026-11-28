@@ -1,0 +1,153 @@
+"""Tier C: loss of plasticity in continual learning (MLP, no normalisation).
+
+Two task sequences, both on MNIST (images scaled to [0, 1], flattened):
+
+  permuted   Permuted MNIST (Goodfellow et al. 2013; Dohare et al. 2024). Task t
+             applies a fresh random pixel permutation to a fixed 10,000-image
+             training subset; one pass, batch 16. Score of task t: accuracy on
+             2,000 test images under the same permutation, after training on t.
+  randlabel  Random-label memorisation (Kumar et al. 2021; Lyle et al. 2023). Task
+             t gives a fixed 1,200-image subset fresh uniformly random labels;
+             20 epochs, batch 32. Score of task t: final TRAIN accuracy
+             (ability to fit new targets = plasticity).
+
+The network is never reset between tasks. Optimiser: Adam (lr 1e-3 permuted,
+1e-3 randlabel). A unit is dead at the end of a task if its pre-activation is
+<= 0 on all 2,000 probe images of the current task. ReDo resets dormant units
+(tau 0.025) every ``redo_every`` steps, as in Tier A.
+
+Seeds: run seed s -> SeedSequence(s).spawn(4) = [init, order, act, task]. The
+"task" stream (permutations, labels) depends only on the seed, never the arm,
+so every arm sees the identical task sequence for a given seed (paired design).
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from typing import Any, Dict, List
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from darl_study import arms
+from darl_study.activations import DARL, darl_tracking
+from darl_study.datasets import load
+from darl_study.tier_a.core import MLP, redo_
+
+TASKS = {
+    "permuted": dict(n_tasks=100, n_train=10000, n_probe=2000, epochs=1, batch=16, lr=1e-3, redo_every=625),
+    "randlabel": dict(n_tasks=30, n_train=1200, n_probe=1200, epochs=20, batch=32, lr=1e-3, redo_every=375),
+}
+WIDTH, DEPTH = 256, 4  # 4 hidden layers of 256 units
+
+
+def _seeds(s: int) -> Dict[str, int]:
+    kids = np.random.SeedSequence(s).spawn(4)
+    return {n: int(k.generate_state(1, dtype=np.uint64)[0] >> np.uint64(1))
+            for n, k in zip(("init", "order", "act", "task"), kids)}
+
+
+def build(arm: str, seed: int) -> MLP:
+    sd = _seeds(seed)
+    act_seeds = np.random.SeedSequence(sd["act"]).generate_state(DEPTH)
+    acts = [arms.make(arm, WIDTH, int(act_seeds[l])) for l in range(DEPTH)]
+    model = MLP(784, 10, DEPTH + 1, WIDTH, acts)
+    g = torch.Generator().manual_seed(sd["init"])
+    with torch.no_grad():
+        for lin in model.linears:  # He normal, zero bias (same for every arm)
+            lin.weight.copy_(torch.randn(lin.weight.shape, generator=g) * math.sqrt(2.0 / lin.in_features))
+            lin.bias.zero_()
+    return model
+
+
+@torch.no_grad()
+def _probe(model: MLP, x, y) -> Dict[str, Any]:
+    model.eval()
+    out, pre, _ = model.forward_full(x)
+    model.train()
+    dead = torch.stack([(z <= 0).all(0) for z in pre])
+    s = torch.stack([F.relu(z).mean(0) for z in pre])
+    dormant = (s / (s.mean(1, keepdim=True) + 1e-8)) <= 0.025
+    return {"acc": float((out.argmax(1) == y).float().mean()), "dead_frac": float(dead.float().mean()),
+            "dormant_frac": float(dormant.float().mean()), "_dead": dead}
+
+
+def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
+    torch.set_num_threads(1)
+    task, arm, seed = spec["task"], spec["arm"], spec["seed"]
+    cfg = {**TASKS[task], **spec.get("override", {})}
+    t0 = time.perf_counter()
+    sd = _seeds(seed)
+    data = load("mnist")
+    xtr = data["train"][0].reshape(-1, 784).float() / 255.0
+    xte = data["test"][0].reshape(-1, 784).float() / 255.0
+    task_rng = np.random.RandomState(sd["task"] % 2**32)
+    sub = torch.from_numpy(task_rng.permutation(len(xtr))[: cfg["n_train"]])
+    x_base, y_base = xtr[sub], data["train"][1][sub]
+    probe_idx = torch.from_numpy(task_rng.permutation(len(xte))[: cfg["n_probe"]])
+    xp_base, yp_base = xte[probe_idx], data["test"][1][probe_idx]
+
+    model = build(arm, seed)
+    torch.manual_seed(sd["act"])  # RReLU draws from the global stream
+    opt = torch.optim.Adam(model.parameters(), lr=cfg["lr"])
+    order = torch.Generator().manual_seed(sd["order"])
+    redo_gen = torch.Generator().manual_seed(sd["act"] + 1)
+    use_redo = arms.uses_redo(arm)
+    n, bs, step, n_redo = cfg["n_train"], cfg["batch"], 0, 0
+    per_task: List[Dict[str, Any]] = []
+    prev_dead = None
+    revived = dead_checks = 0
+    status = "completed"
+    try:
+        for t in range(cfg["n_tasks"]):
+            if task == "permuted":
+                perm = torch.from_numpy(task_rng.permutation(784))
+                x, y = x_base[:, perm], y_base
+                xp, yp = xp_base[:, perm], yp_base
+            else:
+                y = torch.from_numpy(task_rng.randint(0, 10, size=n)).long()
+                x, xp, yp = x_base, x_base[: cfg["n_probe"]], y[: cfg["n_probe"]]
+            losses = []
+            for _ in range(cfg["epochs"]):
+                order_perm = torch.randperm(n, generator=order)
+                for i in range(0, n, bs):
+                    idx = order_perm[i:i + bs]
+                    opt.zero_grad(set_to_none=True)
+                    with darl_tracking(model):
+                        loss = F.cross_entropy(model(x[idx]), y[idx])
+                    if not torch.isfinite(loss):
+                        raise FloatingPointError("non-finite loss")
+                    loss.backward()
+                    opt.step()
+                    losses.append(float(loss.detach()))
+                    step += 1
+                    if use_redo and step % cfg["redo_every"] == 0:
+                        n_redo += redo_(model, opt, x[:2000], 0.025, redo_gen)
+            pr = _probe(model, xp, yp)
+            d = pr.pop("_dead")
+            if prev_dead is not None:
+                dead_checks += int(prev_dead.sum())
+                revived += int((prev_dead & ~d).sum())
+            prev_dead = d
+            pr["train_loss_last"] = float(np.mean(losses[-100:]))
+            pr["task"] = t
+            per_task.append(pr)
+    except FloatingPointError:
+        status = "nonfinite"
+    res = {"spec": spec, "status": status, "steps": step, "wall_seconds": time.perf_counter() - t0,
+           "per_task": per_task, "redo_resets": n_redo if use_redo else None,
+           "revival_rate": revived / dead_checks if dead_checks else None}
+    if status == "completed":
+        acc = [p["acc"] for p in per_task]
+        k = max(1, len(acc) // 10)
+        res["summary"] = {"first_acc": float(np.mean(acc[:k])), "last_acc": float(np.mean(acc[-k:])),
+                          "mean_acc": float(np.mean(acc)), "final_dead_frac": per_task[-1]["dead_frac"],
+                          "final_dormant_frac": per_task[-1]["dormant_frac"],
+                          "plasticity_drop": float(np.mean(acc[:k]) - np.mean(acc[-k:]))}
+    darl = [m for m in model.acts if isinstance(m, DARL)]
+    if darl:
+        res["alpha_mean_final"] = float(torch.cat([m.applied_alpha() for m in darl]).mean())
+    return res
