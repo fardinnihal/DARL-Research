@@ -16,9 +16,9 @@ REPO = Path(__file__).resolve().parents[1]
 RES = REPO / "results"
 PROG = re.compile(r"^\[\s*(\d+)/(\d+)\].*elapsed ([\d.]+)m eta ([\d.]+)m")
 TODO = re.compile(r"runs to do")
-JOBS = [("A  mechanism (CPU)", RES / "tier_a_mechanism.log"),
-        ("C  plasticity (CPU)", RES / "tier_c4.log"),
-        ("B  vision CIFAR-10 (GPU)", RES / "tier_b_v2.log")]
+JOBS = [("D  Transformer GPT (GPU)", RES / "tier_d.log"),
+        ("RL MinAtar DQN (CPU)", RES / "tier_rl.log"),
+        ("C  CBP rate tuning, held-out (CPU)", RES / "cbp_tune.log")]
 _cache = {}
 
 
@@ -60,19 +60,21 @@ def mean_of(folder, key, metric):
 
 def previews():
     out = []
-    mech = RES / "tier_a" / "mechanism"
-    out.append(("Tier A mechanism — dead-unit fraction (S1 / S2 / S3)", [
-        (arm, [mean_of(mech / s / arm, "final", "dead_frac") for s in
-               ("S1-abs-L10-W2", "S2-abs-L20-W4", "S3-abs2d-L20-W4")])
-        for arm in ("ReLU-He", "DARL-B", "DARL-B-tuned", "Shuffle-k1", "Random-iid", "Inverse", "ReLU-ReDo")]))
+    d, da = RES / "tier_d" / "shakespeare_small", RES / "tier_d_anneal" / "shakespeare_small"
+    rows = [(arm, [mean_of(d / arm, "summary", "val_loss"), mean_of(d / arm, "summary", "sparsity")])
+            for arm in ("ReLU", "GELU", "DARL-B", "DARL-B-tuned")]
+    rows += [(arm + "+ann", [mean_of(da / arm, "summary", "val_loss"), mean_of(da / arm, "summary", "sparsity")])
+             for arm in ("DARL-B", "DARL-B-tuned")]
+    out.append(("Tier D GPT — val loss / sparsity (H4)", rows))
+    rl = RES / "tier_rl"
+    games = ("breakout", "space_invaders", "asterix", "freeway", "seaquest")
+    out.append(("RL — final return (brk / spc / ast / frw / sqt)", [
+        (arm, [mean_of(rl / g / arm, "summary", "final_return") for g in games])
+        for arm in ("ReLU", "ReLU-ReDo", "LReLU-0.3", "DARL-B", "DARL-B-tuned")]))
     c = RES / "tier_c"
-    out.append(("Tier C plasticity — last-task acc (MNIST-hard / CIFAR randlabel)", [
+    out.append(("Tier C — last-task acc (MNIST-hard / CIFAR rand)", [
         (arm, [mean_of(c / t / arm, "summary", "last_acc") for t in ("randlabel_hard", "cifar_randlabel")])
-        for arm in ("ReLU", "LReLU-0.01", "ReLU-ReDo", "DARL-B", "DARL-B-tuned", "Shuffle", "Random-iid")]))
-    b = RES / "tier_b_v2"
-    out.append(("Tier B CIFAR-10 — test acc (plain / BN)", [
-        (arm, [mean_of(b / t / arm, "summary", "test_acc") for t in ("plain", "bn")])
-        for arm in ("ReLU", "LReLU-0.01", "ReLU-ReDo", "DARL-B", "DARL-B-tuned", "Shuffle")]))
+        for arm in ("ReLU", "ReLU-ReDo", "ReLU-CBP", "Shuffle", "DARL-B", "DARL-B-tuned")]))
     return out
 
 
@@ -98,7 +100,9 @@ def frame():
 
 
 def cell(v):
-    return "   –  " if v is None else f"{v[0]:.3f}"
+    if v is None:
+        return "   –  "
+    return f"{v[0]:6.3f}" if abs(v[0]) < 10 else f"{v[0]:6.1f}"
 
 
 def text():
@@ -108,7 +112,7 @@ def text():
     for title, tbl in prev:
         print(f"\n{title}")
         for arm, vals in tbl:
-            print(f"  {arm:<14}" + "  ".join(cell(v) for v in vals))
+            print(f"  {arm:<20}" + "  ".join(cell(v) for v in vals))
 
 
 def overlay(every):
@@ -122,7 +126,7 @@ def overlay(every):
     root.attributes("-alpha", 0.93)
     root.overrideredirect(True)
     root.configure(bg=BG)
-    W, H = 470, 640
+    W, H = 560, 660
     root.geometry(f"{W}x{H}+{root.winfo_screenwidth() - W - 24}+48")
     mono = tkfont.Font(family="Menlo", size=11)
     small = tkfont.Font(family="Menlo", size=10)
@@ -159,7 +163,7 @@ def overlay(every):
         for title, t in prev:
             tbl.insert("end", title + "\n", "dim")
             for arm, vals in t:
-                tbl.insert("end", f" {arm:<14}" + "  ".join(cell(v) for v in vals) + "\n",
+                tbl.insert("end", f" {arm:<20}" + "  ".join(cell(v) for v in vals) + "\n",
                            "darl" if arm.startswith("DARL") else ())
             tbl.insert("end", "\n")
         tbl.config(state="disabled")
