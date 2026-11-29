@@ -51,6 +51,7 @@ TASKS = {
     "cifar_labelperm": dict(data="cifar10", kind="labelperm", n_tasks=30, n_train=10000, n_probe=2000, epochs=5,
                             batch=32, lr=1e-3, redo_every=1560),
 }
+CBP_TUNED_RATE = 3e-3  # best mean last_acc on held-out seeds 100-102 over {1e-4,1e-3,3e-3,1e-2} (scripts/cbp_tune.sh)
 WIDTH, DEPTH = 256, 4  # 4 hidden layers of 256 units
 REPO = Path(__file__).resolve().parents[3]
 
@@ -152,7 +153,10 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     order = torch.Generator().manual_seed(sd["order"])
     redo_gen = torch.Generator().manual_seed(sd["act"] + 1)
     use_redo = arms.uses_redo(arm) if "control" not in cfg else False
-    cbp = CBP(model.linears, opt, seed=sd["act"] + 2) if arm == "ReLU-CBP" else None
+    cbp = None
+    if arm.startswith("ReLU-CBP"):  # rate: paper default 1e-4; "-tuned": chosen on held-out seeds 100-102
+        rate = cfg.get("cbp_rate", CBP_TUNED_RATE if arm == "ReLU-CBP-tuned" else 1e-4)
+        cbp = CBP(model.linears, opt, rate=rate, seed=sd["act"] + 2)
     darl_mods = [m for m in model.acts if isinstance(m, DARL)]
     adaptive = [m for m in darl_mods if m.control != "frozen"]
     alpha_sum = torch.zeros(len(adaptive), dtype=torch.float64)
