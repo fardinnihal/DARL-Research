@@ -11,3 +11,11 @@ paper/*.log
 paper/*.out
 paper/*.bbl
 paper/*.blg
+
+# local / private
+.DS_Store
+*.fdb_latexmk
+*.fls
+*.toc
+texput.log
+SESSION_HANDOFF.md

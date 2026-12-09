@@ -188,6 +188,7 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     xte, yte = prep(data["test"][0]), data["test"][1].to(dev)
     probe = xte[torch.from_numpy(np.random.RandomState(0).permutation(len(xte))[: cfg["n_probe"]]).to(dev)]
 
+    redo_x = xtr[torch.from_numpy(np.random.RandomState(1).permutation(len(xtr))[:500]).to(dev)]
     model = PlainCNN(arm, task == "bn", s_act)
     for m in model.acts:  # the NaN check forces a GPU sync per forward; it never changes values
         if isinstance(m, DARL):
@@ -236,7 +237,9 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
             if not math.isfinite(float(loss.detach())):
                 raise FloatingPointError("non-finite loss")
             if use_redo and ep % cfg["redo_every_epochs"] == 0 and ep < cfg["epochs"]:
-                n_redo += redo_conv_(model, opt, probe[:500], cfg["redo_tau"], redo_gen)
+                # ReDo scores units on TRAINING images (fixed 500-image subset); the earlier version
+                # used test images here, a transductive leak fixed on 2026-12-03 (runs re-done)
+                n_redo += redo_conv_(model, opt, redo_x, cfg["redo_tau"], redo_gen)
             if ep % 5 == 0 or ep == cfg["epochs"]:
                 curve.append({"epoch": ep, "train_loss": float(loss.detach()), **_measure(model, xte, yte, probe, dev)})
     except FloatingPointError:

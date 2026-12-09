@@ -176,8 +176,54 @@ def mechanism():
     (OUT / "mechanism.tex").write_text("\n".join(lines) + "\n")
 
 
+def baselines():
+    """B1/B2/B4/A2 (proposal/PREREG_BASELINES.md): tuned baselines at width 256 and 1024."""
+    T = [("randlabel_hard", "tier_c"), ("cifar_randlabel", "tier_c"),
+         ("randlabel_hard", "tier_c_w1024"), ("cifar_randlabel", "tier_c_w1024")]
+    rows = [("ReLU", "ReLU"), ("LReLU-0.3", "LeakyReLU 0.3"), ("ReLU-ReDo", "ReDo (default)"),
+            ("ReLU-ReDo-tuned", "ReDo (tuned)"), ("ReLU-CBP-tuned", "Continual backprop (tuned)"),
+            ("ReLU-SnP", "Shrink \\& Perturb (tuned)"), ("ReLU-SnP-ext", "Shrink \\& Perturb (ext.\\ grid)"),
+            ("ReLU-L2Init", "L2-init (tuned)"), ("CReLU", "CReLU"),
+            ("ReLU-ReDo-tuned-w", "ReDo (re-tuned at 1024)"), ("ReLU-CBP-w", "Cont.\\ backprop (re-tuned at 1024)"),
+            ("ReLU-SnP-w", "Shrink \\& Perturb (re-tuned at 1024)"), ("ReLU-L2Init-w", "L2-init (re-tuned at 1024)"),
+            ("DARL-B-tuned", "\\textbf{DARL-tuned}")]
+    data = {(t, r): load_c(RES / r).get(t, {}) for t, r in T}
+    ref = "DARL-B-tuned"
+    tests = {k: tests_vs(v, ref, [a for a, _ in rows if a in v], ["last_acc"]) for k, v in data.items()}
+    pm = load_c(RES / "tier_c_crelu_pm")
+    lines = [r"\begin{table}[t]\centering\footnotesize\setlength{\tabcolsep}{4pt}",
+             r"\caption{Stronger baselines and width. Accuracy on the last 10\% of tasks, mean over 10 seeds (seeds "
+             r"0--9). Baseline hyperparameters were selected on held-out seeds 100--102 (width 256, or width 1024 for "
+             r"the re-tuned rows); DARL-tuned was selected on Tier A only. $^{\dagger}$/$^{*}$: significantly "
+             r"higher/lower than DARL-tuned in that column (paired Wilcoxon, Holm-corrected over the rows of the column, "
+             r"$p<0.05$). --: not run.}\label{tab:baselines}",
+             r"\begin{tabular}{lcccc}", r"\toprule",
+             r" & \multicolumn{2}{c}{Width 256} & \multicolumn{2}{c}{Width 1024}\\",
+             r"\cmidrule(lr){2-3}\cmidrule(lr){4-5}",
+             r"Method & MNIST hard & CIFAR & MNIST hard & CIFAR\\", r"\midrule"]
+    for a, name in rows:
+        cells = []
+        for k in T:
+            v = data[k].get(a)
+            if not v:
+                cells.append("--")
+                continue
+            cells.append(f"{np.mean([x['last_acc'] for x in v.values()]):.3f}"
+                         + mark(tests[k].get((a, "last_acc")), better_low=False))
+        if all(c == "--" for c in cells):
+            continue
+        lines.append(name + " & " + " & ".join(cells) + r"\\")
+        if a == "CReLU" and pm:
+            c = [f"{np.mean([x['last_acc'] for x in pm[t]['CReLU'].values()]):.3f}" if t in pm else "--"
+                 for t in ("randlabel_hard", "cifar_randlabel")]
+            lines.append(r"CReLU, parameter-matched$^{\ddagger}$ & " + " & ".join(c) + r" & -- & --\\")
+    lines += [r"\bottomrule", r"\multicolumn{5}{l}{\scriptsize $^{\ddagger}$Exploratory (decided after seeing "
+              r"the width-256 results); not included in the tests.}", r"\end{tabular}", r"\end{table}"]
+    (OUT / "baselines.tex").write_text("\n".join(lines) + "\n")
+
+
 def tier_b():
-    root = RES / "tier_b_v2"
+    root = RES / "tier_b_final"
     data = {}
     for f in root.glob("*/*/seed_*.json"):
         r = json.loads(f.read_text())
@@ -188,7 +234,8 @@ def tier_b():
     tasks = [t for t in ("plain", "bn") if t in data]
     lines = [r"\begin{table}[t]\centering\footnotesize",
              r"\caption{Tier B: CIFAR-10, 13-layer CNN, 20 epochs. Test accuracy, mean $\pm$ s.d.\ over seeds "
-             r"(plain: 3, BN: 2). No arm has dead channels at the end of training.}\label{tab:tierB}",
+             r"(10 seeds for the main arms, 5 for GELU, RReLU and the controls, 2 for the remaining BatchNorm arms; "
+             r"the number is given in brackets). No arm has dead channels at the end of training.}\label{tab:tierB}",
              r"\begin{tabular}{l" + "c" * len(tasks) + "}", r"\toprule",
              "Arm & " + " & ".join({"plain": "Plain", "bn": "BatchNorm"}[t] for t in tasks) + r"\\", r"\midrule"]
     def key(r):
@@ -197,7 +244,7 @@ def tier_b():
         cells = []
         for t in tasks:
             v = [key(r)["test_acc"] for r in data[t].get(a, [])]
-            cells.append(f"{np.mean(v):.3f} $\\pm$ {np.std(v, ddof=1):.3f}" if len(v) > 1 else "--")
+            cells.append(f"{np.mean(v):.3f} $\\pm$ {np.std(v, ddof=1):.3f} [{len(v)}]" if len(v) > 1 else "--")
         lines.append({"DARL-B": r"\textbf{DARL-B}", "DARL-B-tuned": "DARL-tuned", "DARL-N": "Noisy-DARL",
                       "Shuffle": "Control: shuffled", "Random-iid": "Control: random"}.get(a, a)
                      + " & " + " & ".join(cells) + r"\\")
@@ -211,4 +258,5 @@ if __name__ == "__main__":
     tier_c()
     mechanism()
     tier_b()
+    baselines()
     print("wrote", sorted(p.name for p in OUT.glob("*.tex")))

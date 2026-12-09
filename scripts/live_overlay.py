@@ -1,4 +1,4 @@
-"""Always-on-top overlay for all running experiments (Tier A mechanism, B vision, C plasticity).
+"""Always-on-top overlay for the running experiments (WP1 LayerNorm, WP2 diagnostics, WP3 continual RL).
 
     python scripts/live_overlay.py          # floating window: drag to move, double-click to close
     python scripts/live_overlay.py --text   # print one frame to the terminal
@@ -16,17 +16,40 @@ REPO = Path(__file__).resolve().parents[1]
 RES = REPO / "results"
 PROG = re.compile(r"^\[\s*(\d+)/(\d+)\].*elapsed ([\d.]+)m eta ([\d.]+)m")
 TODO = re.compile(r"runs to do")
-JOBS = [("D  Transformer GPT (GPU)", RES / "tier_d.log"),
-        ("RL MinAtar DQN (CPU)", RES / "tier_rl.log"),
-        ("C  CBP rate tuning, held-out (CPU)", RES / "cbp_tune.log")]
+# (name, log, known total over all chunks of that log)
+JOBS = [("Step 1 diagnosis, Continual ImageNet (GPU)", RES / "diag.log", 14)]
+# planned finish (8 Dec 15:25 launch, 5 waves x ~1.75 h + 30-min rest every 2 h). Replaced by a
+# measured estimate once runs complete: remaining runs x average time per finished run.
+import datetime as _dt
+PLAN = {JOBS[0][0]: _dt.datetime(2026, 12, 9, 22, 30)}
+START = {JOBS[0][0]: _dt.datetime(2026, 12, 9, 10, 58)}  # effective start: shutdown gap removed
+COUNT = {JOBS[0][0]}  # parallel single-run calls: progress = number of "completed" lines
+
+
+def finish_time(name, p):
+    now = _dt.datetime.now()
+    if p and p["done"] and p["total"] and now > START[name]:
+        el = (now - START[name]).total_seconds()
+        return now + _dt.timedelta(seconds=el / p["done"] * (p["total"] - p["done"])), "measured"
+    return PLAN[name], "plan"
+
+
+def fmt_when(t):
+    d = t - _dt.datetime.now()
+    h = max(d.total_seconds(), 0) / 3600
+    return f"{h:.1f} h left · done ~{t.strftime('%a %H:%M')}"
 _cache = {}
 
 
-def progress(log):
+def progress(log, known=None):
     try:
         lines = log.read_text(errors="replace").splitlines()
     except FileNotFoundError:
         return None
+    if known and str(log).endswith("diag.log"):
+        done = sum(" completed " in ln for ln in lines)
+        return {"done": done, "total": known, "eta": None, "finished": done,
+                "queue_done": any("QUEUE_DONE" in ln for ln in lines)}
     done = total = 0
     eta, chunks, offset = None, 0, 0
     for ln in lines:
@@ -39,7 +62,10 @@ def progress(log):
             done = offset + int(m.group(1))
             eta = float(m.group(4))
     finished = sum("ALL_DONE" in ln for ln in lines)
-    return {"done": done, "total": total, "eta": eta, "finished": finished}
+    if known:
+        total = max(total, known)
+    return {"done": done, "total": total, "eta": eta, "finished": finished,
+            "queue_done": any("QUEUE_DONE" in ln for ln in lines)}
 
 
 def _read(f, key):
@@ -58,7 +84,61 @@ def mean_of(folder, key, metric):
     return (sum(vals) / len(vals), len(vals)) if vals else None
 
 
+def mean_last(folder, metric):
+    vals = []
+    for f in folder.glob("seed_*.json"):
+        pt = _read(f, "per_task")
+        if pt and pt[-1].get(metric) is not None:
+            vals.append(pt[-1][metric])
+    return (sum(vals) / len(vals), len(vals)) if vals else None
+
+
 def previews():
+    out = []
+    ci = ("ReLU", "LReLU-0.3", "DARL-B-tuned", "ReLU-ReDo-tuned", "ReLU-CBP-tuned", "ReLU-SnP", "ReLU-L2Init")
+    out.append(("Step 1 diagnosis (seeds 0-1) — last acc / drop", [
+        (arm, [mean_of(RES / "tier_ci_diag" / "cimg" / arm, "summary", m) for m in ("last_acc", "plasticity_drop")]) for arm in ci]))
+    out.append(("S1 reference (seeds 0-5) — last acc / drop", [
+        (arm, [mean_of(RES / "tier_ci" / "cimg" / arm, "summary", m) for m in ("last_acc", "plasticity_drop")]) for arm in ci]))
+    return out
+
+
+def previews_s1():
+    out = []
+    ci = ("ReLU", "LReLU-0.3", "DARL-B-tuned", "ReLU-ReDo-tuned", "ReLU-CBP-tuned", "ReLU-SnP", "ReLU-L2Init")
+    out.append(("CI pilot (seeds 100-101) — last acc / plasticity drop", [
+        (f"ReLU {o}", [mean_of(RES / f"tier_ci_pilot_{o}" / "cimg" / "ReLU", "summary", m) for m in ("last_acc", "plasticity_drop")])
+        for o in ("adam", "sgd")]))
+    out.append(("Continual ImageNet (seeds 0-5) — last acc / drop", [
+        (arm, [mean_of(RES / "tier_ci" / "cimg" / arm, "summary", m) for m in ("last_acc", "plasticity_drop")]) for arm in ci]))
+    for rr in (4, 16):
+        out.append((f"RL replay ratio {rr} — final return (breakout / space inv.)", [
+            (arm, [mean_of(RES / f"tier_rl_rr{rr}" / g / arm, "summary", "final_return") for g in ("breakout", "space_invaders")])
+            for arm in ("ReLU", "DARL-B-tuned", "ReLU-ReDo") if rr == 16 or arm != "ReLU-ReDo"]))
+    return out
+
+
+def previews_wp():
+    out = []
+    T = ("randlabel_hard", "cifar_randlabel")
+    wp1 = ("ReLU", "ReLU-ReDo", "DARL-B-tuned", "DARL-S-tuned", "DARL-S", "DARL-ReDo-tuned")
+    for title, name in (("WP1 LayerNorm — last acc (MNIST-hard / CIFAR)", "tier_c_h5"),
+                        ("WP1 no norm — last acc (MNIST-hard / CIFAR)", "tier_c")):
+        out.append((title, [(arm, [mean_of(RES / name / t / arm, "summary", "last_acc") for t in T]) for arm in wp1]))
+    w2 = RES / "tier_c_wp2"
+    out.append(("WP2 MNIST-hard — drop / srank / lin_frac / wnorm", [
+        (arm, [mean_of(w2 / T[0] / arm, "summary", "plasticity_drop")]
+         + [mean_last(w2 / T[0] / arm, m) for m in ("srank", "lin_frac", "wnorm")])
+        for arm in ("ReLU", "LReLU-0.3", "RReLU", "ReLU-ReDo", "DARL-B", "DARL-B-tuned", "DARL-N-tuned",
+                    "Shuffle-tuned", "Inverse")]))
+    rc = RES / "tier_rlc" / "continual"
+    out.append(("WP3 continual RL — cycle2/cycle1 return, final dead", [
+        (arm, [mean_of(rc / arm, "summary", "ratio_mean"), mean_of(rc / arm, "summary", "final_dead_frac")])
+        for arm in ("ReLU", "ReLU-ReDo", "LReLU-0.3", "DARL-B-tuned")]))
+    return out
+
+
+def previews_old():
     out = []
     d, da = RES / "tier_d" / "shakespeare_small", RES / "tier_d_anneal" / "shakespeare_small"
     rows = [(arm, [mean_of(d / arm, "summary", "val_loss"), mean_of(d / arm, "summary", "sparsity")])
@@ -74,7 +154,7 @@ def previews():
     c = RES / "tier_c"
     out.append(("Tier C — last-task acc (MNIST-hard / CIFAR rand)", [
         (arm, [mean_of(c / t / arm, "summary", "last_acc") for t in ("randlabel_hard", "cifar_randlabel")])
-        for arm in ("ReLU", "ReLU-ReDo", "ReLU-CBP", "Shuffle", "DARL-B", "DARL-B-tuned")]))
+        for arm in ("ReLU", "ReLU-ReDo", "ReLU-CBP", "ReLU-CBP-tuned", "Shuffle", "DARL-B", "DARL-B-tuned")]))
     return out
 
 
@@ -87,15 +167,23 @@ def fmt_eta(m):
 
 def frame():
     rows = []
-    for name, log in JOBS:
-        p = progress(log)
+    for name, log, known in JOBS:
+        p = progress(log, known)
         if p is None:
-            rows.append((name, 0.0, "not started"))
+            t, _ = finish_time(name, None)
+            rows.append((name, 0.0, f"waiting · {fmt_when(t)} (plan)"))
             continue
         pct = p["done"] / p["total"] if p["total"] else 0
-        txt = "done ✓" if p["total"] and p["done"] >= p["total"] and p["finished"] else \
-            f"{p['done']}/{p['total']}  ETA {fmt_eta(p['eta'])}"
+        t, how = finish_time(name, p)
+        txt = "done ✓" if p["queue_done"] else f"{p['done']}/{p['total']} runs · {fmt_when(t)} ({how})"
         rows.append((name, pct, txt))
+    ends = [finish_time(n, progress(l, k))[0] for n, l, k in JOBS]
+    rows.append(("ALL EXPERIMENTS", 0.0, fmt_when(max(ends))))
+    try:
+        last = [ln for ln in (RES / "duty.log").read_text().splitlines() if ln.strip()][-1]
+        rows.append(("Cooling cycle (2 h run / 30 min rest)", 0.0, last[11:]))
+    except Exception:
+        rows.append(("Cooling cycle", 0.0, "not running"))
     return rows, previews()
 
 
@@ -126,7 +214,7 @@ def overlay(every):
     root.attributes("-alpha", 0.93)
     root.overrideredirect(True)
     root.configure(bg=BG)
-    W, H = 560, 660
+    W, H = 600, 900
     root.geometry(f"{W}x{H}+{root.winfo_screenwidth() - W - 24}+48")
     mono = tkfont.Font(family="Menlo", size=11)
     small = tkfont.Font(family="Menlo", size=10)
@@ -137,7 +225,7 @@ def overlay(every):
     root.bind("<Double-Button-1>", lambda e: root.destroy())
     tk.Label(root, text="DARL — live experiments", font=bold, fg=FG, bg=BG, anchor="w").pack(fill="x", padx=12, pady=(10, 4))
     bars = []
-    for name, _ in JOBS:
+    for _ in range(len(JOBS) + 2):
         lab = tk.Label(root, font=small, fg=DIM, bg=BG, anchor="w")
         lab.pack(fill="x", padx=12)
         cv = tk.Canvas(root, height=10, bg=BG, highlightthickness=0)

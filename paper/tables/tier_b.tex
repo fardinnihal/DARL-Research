@@ -1,20 +1,20 @@
 \begin{table}[t]\centering\footnotesize
-\caption{Tier B: CIFAR-10, 13-layer CNN, 20 epochs. Test accuracy, mean $\pm$ s.d.\ over seeds (plain: 3, BN: 2). No arm has dead channels at the end of training.}\label{tab:tierB}
+\caption{Tier B: CIFAR-10, 13-layer CNN, 20 epochs. Test accuracy, mean $\pm$ s.d.\ over seeds (10 seeds for the main arms, 5 for GELU, RReLU and the controls, 2 for the remaining BatchNorm arms; the number is given in brackets). No arm has dead channels at the end of training.}\label{tab:tierB}
 \begin{tabular}{lcc}
 \toprule
 Arm & Plain & BatchNorm\\
 \midrule
-ReLU & 0.861 $\pm$ 0.003 & 0.889 $\pm$ 0.003\\
-LReLU-0.01 & 0.861 $\pm$ 0.002 & 0.891 $\pm$ 0.000\\
-PReLU & 0.880 $\pm$ 0.002 & 0.888 $\pm$ 0.000\\
-RReLU & 0.880 $\pm$ 0.003 & 0.887 $\pm$ 0.000\\
-GELU & 0.876 $\pm$ 0.001 & 0.890 $\pm$ 0.001\\
-ReLU-ReDo & 0.862 $\pm$ 0.001 & 0.889 $\pm$ 0.003\\
-\textbf{DARL-B} & 0.863 $\pm$ 0.003 & 0.888 $\pm$ 0.001\\
-DARL-tuned & 0.861 $\pm$ 0.001 & 0.888 $\pm$ 0.001\\
-Noisy-DARL & 0.860 $\pm$ 0.001 & 0.887 $\pm$ 0.001\\
-Control: shuffled & 0.860 $\pm$ 0.001 & 0.888 $\pm$ 0.001\\
-Control: random & 0.869 $\pm$ 0.003 & 0.888 $\pm$ 0.001\\
+ReLU & 0.860 $\pm$ 0.002 [10] & 0.889 $\pm$ 0.003 [5]\\
+LReLU-0.01 & 0.860 $\pm$ 0.003 [10] & 0.891 $\pm$ 0.001 [5]\\
+PReLU & 0.880 $\pm$ 0.001 [10] & 0.889 $\pm$ 0.002 [5]\\
+RReLU & 0.880 $\pm$ 0.002 [5] & 0.887 $\pm$ 0.000 [2]\\
+GELU & 0.876 $\pm$ 0.002 [5] & 0.890 $\pm$ 0.001 [2]\\
+ReLU-ReDo & 0.860 $\pm$ 0.002 [10] & 0.889 $\pm$ 0.003 [5]\\
+\textbf{DARL-B} & 0.861 $\pm$ 0.002 [10] & 0.888 $\pm$ 0.001 [2]\\
+DARL-tuned & 0.861 $\pm$ 0.002 [10] & 0.889 $\pm$ 0.003 [5]\\
+Noisy-DARL & 0.860 $\pm$ 0.001 [3] & 0.887 $\pm$ 0.001 [2]\\
+Control: shuffled & 0.860 $\pm$ 0.003 [5] & 0.888 $\pm$ 0.001 [2]\\
+Control: random & 0.869 $\pm$ 0.002 [5] & 0.888 $\pm$ 0.001 [2]\\
 \bottomrule
 \end{tabular}
 \end{table}
