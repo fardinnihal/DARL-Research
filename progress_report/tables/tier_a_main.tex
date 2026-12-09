@@ -1,0 +1,30 @@
+\begin{table}[H]\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Tier A (50 seeds per arm). Dead-unit fraction, median test MSE and collapse rate at the end of training. $^{\dagger}$/$^{*}$: significantly lower/higher than DARL-B (paired Wilcoxon, Holm-corrected, $p<0.05$).}\label{tab:tierA}
+\resizebox{\linewidth}{!}{\begin{tabular}{lccccccccc}
+\toprule
+ & \multicolumn{3}{c}{S1: $|x|$, 10$\times$2} & \multicolumn{3}{c}{S2: $|x|$, 20$\times$4} & \multicolumn{3}{c}{S3: 2-D, 20$\times$4}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+Arm & dead & MSE & coll. & dead & MSE & coll. & dead & MSE & coll.\\
+\midrule
+ReLU-He & 0.676$^{*}$ & 2.6e-1$^{*}$ & 96\% & 0.568$^{*}$ & 2.6e-1$^{*}$ & 78\% & 0.559$^{*}$ & 6.6e-1$^{*}$ & 74\%\\
+ReLU-RAI & 0.164 & 1.7e-1$^{*}$ & 38\% & 0.172 & 5.4e-7 & 12\% & 0.117$^{\dagger}$ & 8.1e-2$^{*}$ & 10\%\\
+LReLU-0.01 & 0.269$^{*}$ & 5.0e-7 & 0\% & 0.279$^{*}$ & 6.8e-7$^{\dagger}$ & 0\% & 0.209 & 8.2e-2$^{*}$ & 6\%\\
+LReLU-tuned & 0.148 & 1.7e-7$^{\dagger}$ & 0\% & 0.141$^{\dagger}$ & 7.1e-7$^{\dagger}$ & 0\% & 0.077$^{\dagger}$ & 2.3e-4$^{\dagger}$ & 0\%\\
+PReLU & 0.102 & 7.0e-8$^{\dagger}$ & 0\% & 0.113$^{\dagger}$ & 4.4e-7$^{\dagger}$ & 0\% & 0.106$^{\dagger}$ & 2.8e-4$^{\dagger}$ & 0\%\\
+RReLU & 0.007$^{\dagger}$ & 1.5e-5 & 0\% & 0.014$^{\dagger}$ & 9.2e-6 & 0\% & 0.004$^{\dagger}$ & 1.5e-4$^{\dagger}$ & 0\%\\
+ELU & 0.174 & 5.9e-5 & 0\% & 0.082$^{\dagger}$ & 8.7e-6 & 0\% & 0.124$^{\dagger}$ & 6.0e-4$^{\dagger}$ & 0\%\\
+GELU & 0.144 & 1.1e-4 & 0\% & 0.135$^{\dagger}$ & 8.1e-6 & 0\% & 0.111$^{\dagger}$ & 2.3e-3 & 0\%\\
+SiLU & 0.161 & 1.1e-4 & 2\% & 0.112$^{\dagger}$ & 8.1e-6 & 0\% & 0.107$^{\dagger}$ & 2.0e-3 & 0\%\\
+SmoothLeaky & 0.136 & 9.2e-6 & 0\% & 0.224 & 2.1e-6$^{\dagger}$ & 0\% & 0.124$^{\dagger}$ & 2.1e-2 & 0\%\\
+ReLU-ReDo & 0.001$^{\dagger}$ & 5.7e-7 & 0\% & 0.006$^{\dagger}$ & 3.1e-7$^{*}$ & 0\% & 0.001$^{\dagger}$ & 6.5e-4 & 0\%\\
+\midrule
+\textbf{DARL-B} & 0.150 & 4.3e-6 & 0\% & 0.193 & 1.2e-5 & 0\% & 0.166 & 9.1e-3 & 0\%\\
+DARL-S & 0.156 & 2.8e-6 & 0\% & 0.191 & 6.9e-6 & 0\% & 0.177 & 5.7e-3 & 0\%\\
+DARL-B-RAI & 0.080$^{\dagger}$ & 2.8e-7$^{*}$ & 0\% & 0.083$^{\dagger}$ & 1.4e-6$^{*}$ & 0\% & 0.045$^{\dagger}$ & 5.7e-2$^{*}$ & 0\%\\
+\midrule
+Control: slope-matched & 0.222$^{*}$ & 1.8e-7$^{*}$ & 0\% & 0.223$^{*}$ & 6.3e-7$^{\dagger}$ & 0\% & 0.167 & 7.4e-2$^{*}$ & 0\%\\
+Control: frozen & 0.210 & 3.4e-7$^{*}$ & 0\% & 0.248$^{*}$ & 6.7e-7$^{\dagger}$ & 0\% & 0.208$^{*}$ & 6.5e-2$^{*}$ & 0\%\\
+Control: shuffled & 0.056$^{\dagger}$ & 1.8e-5 & 0\% & 0.031$^{\dagger}$ & 4.3e-6 & 0\% & 0.007$^{\dagger}$ & 2.0e-2 & 0\%\\
+\bottomrule
+\end{tabular}}
+\end{table}

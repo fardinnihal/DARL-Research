@@ -1,0 +1,28 @@
+\begin{table}[H]\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\caption{Mechanism study (fresh seeds 100--149, 50 per arm). Dead-unit fraction, mean slope on dead ($\bar\alpha_{\mathrm{d}}$) and live ($\bar\alpha_{\mathrm{l}}$) units, and success rate (test MSE $<10^{-3}$). $k$: steps between reshuffles of DARL's slopes across units. $^{\dagger}$/$^{*}$: significantly fewer/more dead units than DARL-B (paired Wilcoxon, Holm, $p<0.05$).}\label{tab:mech}
+\resizebox{\linewidth}{!}{\begin{tabular}{lcccccccccc}
+\toprule
+ & \multicolumn{4}{c}{S1: $|x|$, 10$\times$2} & \multicolumn{4}{c}{S2: $|x|$, 20$\times$4} & \multicolumn{2}{c}{S3: 2-D}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(lr){10-11}
+Arm & dead & $\bar\alpha_{\mathrm{d}}$ & $\bar\alpha_{\mathrm{l}}$ & succ. & dead & $\bar\alpha_{\mathrm{d}}$ & $\bar\alpha_{\mathrm{l}}$ & succ. & dead & succ.\\
+\midrule
+ReLU-He & 0.619$^{*}$ & -- & -- & 2\% & 0.607$^{*}$ & -- & -- & 14\% & 0.544$^{*}$ & 0\%\\
+RReLU & 0.006$^{\dagger}$ & -- & -- & 92\% & 0.014$^{\dagger}$ & -- & -- & 100\% & 0.002$^{\dagger}$ & 94\%\\
+ReLU-ReDo & 0.004$^{\dagger}$ & -- & -- & 54\% & 0.008$^{\dagger}$ & -- & -- & 96\% & 0.002$^{\dagger}$ & 62\%\\
+\midrule
+\textbf{DARL-B} & 0.139 & 0.294 & 0.012 & 94\% & 0.188 & 0.296 & 0.013 & 98\% & 0.161 & 18\%\\
+Shuffled, $k=1$ & 0.061$^{\dagger}$ & 0.201 & 0.015 & 86\% & 0.024$^{\dagger}$ & 0.058 & 0.015 & 98\% & 0.006$^{\dagger}$ & 22\%\\
+Shuffled, $k=10$ & 0.100 & 0.140 & 0.023 & 68\% & 0.093$^{\dagger}$ & 0.086 & 0.029 & 50\% & 0.018$^{\dagger}$ & 4\%\\
+Shuffled, $k=100$ & 0.119 & 0.154 & 0.028 & 70\% & 0.144$^{\dagger}$ & 0.093 & 0.044 & 36\% & 0.061$^{\dagger}$ & 2\%\\
+Shuffled, $k=1000$ & 0.161 & 0.162 & 0.040 & 40\% & 0.252$^{*}$ & 0.127 & 0.067 & 2\% & 0.200$^{*}$ & 0\%\\
+\midrule
+Inverse & 0.203$^{*}$ & 0.010 & 0.298 & 96\% & 0.248$^{*}$ & 0.010 & 0.296 & 98\% & 0.160 & 10\%\\
+Random, fixed per unit & 0.160 & 0.151 & 0.156 & 98\% & 0.193 & 0.144 & 0.159 & 100\% & 0.187 & 46\%\\
+Random, i.i.d.~per step & 0.013$^{\dagger}$ & 0.155 & 0.155 & 88\% & 0.020$^{\dagger}$ & 0.155 & 0.155 & 100\% & 0.001$^{\dagger}$ & 34\%\\
+\midrule
+Noisy-DARL, $\sigma=0.05$ & 0.032$^{\dagger}$ & 0.240 & 0.011 & 86\% & 0.030$^{\dagger}$ & 0.231 & 0.011 & 100\% & 0.004$^{\dagger}$ & 32\%\\
+Noisy-DARL, $\sigma=0.1$ & 0.017$^{\dagger}$ & 0.232 & 0.011 & 84\% & 0.029$^{\dagger}$ & 0.214 & 0.011 & 100\% & 0.003$^{\dagger}$ & 34\%\\
+DARL-tuned & 0.118 & 0.599 & 0.011 & 96\% & 0.126$^{\dagger}$ & 0.596 & 0.014 & 90\% & 0.076$^{\dagger}$ & 34\%\\
+\bottomrule
+\end{tabular}}
+\end{table}

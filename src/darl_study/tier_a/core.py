@@ -252,6 +252,9 @@ def redo_(model: MLP, opt: torch.optim.Adam, x: torch.Tensor, tau: float, gen: t
                                * math.sqrt(2.0 / fan_in)).float()
         lin_in.bias[mask] = 0.0
         lin_out.weight[:, mask] = 0.0
+        act = model.acts[l]
+        if hasattr(act, "D"):  # DARL + ReDo: a re-initialised unit starts healthy again
+            act.D[mask] = 0.0
         for prm, idx in ((lin_in.weight, (mask,)), (lin_in.bias, (mask,)),
                          (lin_out.weight, (slice(None), mask))):
             st = opt.state.get(prm)
