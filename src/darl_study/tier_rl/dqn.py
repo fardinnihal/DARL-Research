@@ -116,6 +116,10 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
             m.update_enabled = False
     opt = torch.optim.Adam(net.parameters(), lr=cfg["lr"])
     use_redo = arms.uses_redo(arm)
+    l2 = cfg.get("l2init") if arm == "DARL-L2Init" else None  # step 2 variant V-b
+    if arm == "DARL-L2Init" and l2 is None:
+        raise ValueError("DARL-L2Init: l2init must be given (selected on held-out seeds)")
+    theta0 = [p.detach().clone() for p in net.parameters()] if l2 else None
     gen = torch.Generator().manual_seed(s_rest)
     N = cfg["buffer"]
     S = np.zeros((N, shp[2], shp[0], shp[1]), np.bool_)
@@ -160,6 +164,8 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
                     with darl_tracking(net):
                         q = net(xb).gather(1, torch.from_numpy(A[idx])[:, None]).squeeze(1)
                     loss = F.smooth_l1_loss(q, y)
+                    if l2:  # L2-Init (Kumar et al. 2023)
+                        loss = loss + l2 * sum(((p - p0) ** 2).sum() for p, p0 in zip(net.parameters(), theta0))
                     opt.zero_grad(set_to_none=True)
                     loss.backward()
                     opt.step()

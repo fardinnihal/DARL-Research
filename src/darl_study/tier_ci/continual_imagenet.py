@@ -260,15 +260,16 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     use_redo = arms.uses_redo(arm)
     redo_tau, redo_every = cfg["redo_tau"], cfg["redo_every"]
     if arm.startswith("ReLU-ReDo-tuned") or arm.startswith("ReLU-SnP") or arm.startswith("ReLU-L2Init") \
-            or arm.startswith("ReLU-CBP"):
-        need = {"ReLU-ReDo": "redo", "ReLU-SnP": "snp", "ReLU-L2Init": "l2init", "ReLU-CBP": "cbp_rate"}
+            or arm.startswith("ReLU-CBP") or arm == "DARL-L2Init":
+        need = {"ReLU-ReDo": "redo", "ReLU-SnP": "snp", "ReLU-L2Init": "l2init", "ReLU-CBP": "cbp_rate",
+                "DARL-L2Init": "l2init"}
         key = next(v for k, v in need.items() if arm.startswith(k))
         if key not in spec.get("override", {}):
             raise ValueError(f"{arm}: hyperparameter '{key}' must be given (selected on held-out seeds)")
     if arm.startswith("ReLU-ReDo-tuned"):
         redo_tau, redo_every = cfg["redo"]
     snp = cfg.get("snp") if arm.startswith("ReLU-SnP") else None
-    l2 = cfg.get("l2init") if arm.startswith("ReLU-L2Init") else None
+    l2 = cfg.get("l2init") if arm.startswith("ReLU-L2Init") or arm == "DARL-L2Init" else None
     cbp = CBP(net, opt, cfg["cbp_rate"], cfg["cbp_maturity"], seed=s_rest) if arm.startswith("ReLU-CBP") else None
     theta0 = [p.detach().clone() for p in params] if l2 else None
     gen = torch.Generator().manual_seed(s_rest)

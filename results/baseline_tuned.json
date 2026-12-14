@@ -1,0 +1,17 @@
+{
+ "ReLU-SnP": {
+  "snp": [
+   0.7,
+   0.1
+  ]
+ },
+ "ReLU-L2Init": {
+  "l2init": 0.001
+ },
+ "ReLU-ReDo-tuned": {
+  "redo_tuned": [
+   0.1,
+   100
+  ]
+ }
+}

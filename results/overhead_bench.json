@@ -1,0 +1,72 @@
+{
+ "ReLU": {
+  "ms_per_step": 24.574407848316092,
+  "ms_iqr": [
+   24.48784472163728,
+   24.997374026667483
+  ],
+  "params": 177218,
+  "extra_state_floats": 0,
+  "overhead_vs_relu_pct": 0.0
+ },
+ "LReLU-0.3": {
+  "ms_per_step": 24.495409374988718,
+  "ms_iqr": [
+   24.47567152834381,
+   25.065760555007728
+  ],
+  "params": 177218,
+  "extra_state_floats": 0,
+  "overhead_vs_relu_pct": -0.32146643701441713
+ },
+ "DARL-B-tuned": {
+  "ms_per_step": 30.96159472333966,
+  "ms_iqr": [
+   30.92845666668533,
+   30.9731600000426
+  ],
+  "params": 177218,
+  "extra_state_floats": 480,
+  "overhead_vs_relu_pct": 25.991213763717337
+ },
+ "ReLU-ReDo-tuned": {
+  "ms_per_step": 24.462577846667653,
+  "ms_iqr": [
+   24.451041874999646,
+   24.47780465333684
+  ],
+  "params": 177218,
+  "extra_state_floats": 0,
+  "overhead_vs_relu_pct": -0.45506692303107776
+ },
+ "ReLU-CBP-tuned": {
+  "ms_per_step": 25.230071249970933,
+  "ms_iqr": [
+   25.196533749985974,
+   25.233336666666826
+  ],
+  "params": 177218,
+  "extra_state_floats": 960,
+  "overhead_vs_relu_pct": 2.66807406185281
+ },
+ "ReLU-SnP": {
+  "ms_per_step": 24.415735901663236,
+  "ms_iqr": [
+   24.39310520834018,
+   24.420036111647885
+  ],
+  "params": 177218,
+  "extra_state_floats": 0,
+  "overhead_vs_relu_pct": -0.6456796340007398
+ },
+ "ReLU-L2Init": {
+  "ms_per_step": 24.547666528330108,
+  "ms_iqr": [
+   24.05088701333928,
+   24.593998333342217
+  ],
+  "params": 177218,
+  "extra_state_floats": 177218,
+  "overhead_vs_relu_pct": -0.10881775931710358
+ }
+}

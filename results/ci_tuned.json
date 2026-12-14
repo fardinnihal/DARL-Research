@@ -1,0 +1,20 @@
+{
+ "ReLU-ReDo-tuned": {
+  "redo": [
+   0.1,
+   1000
+  ]
+ },
+ "ReLU-CBP-tuned": {
+  "cbp_rate": 0.001
+ },
+ "ReLU-SnP": {
+  "snp": [
+   0.9,
+   0.01
+  ]
+ },
+ "ReLU-L2Init": {
+  "l2init": 0.0001
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "ReLU-SnP": {
+  "snp": [
+   0.7,
+   0.3
+  ]
+ },
+ "ReLU-ReDo-tuned": {
+  "redo_tuned": [
+   0.1,
+   100
+  ]
+ }
+}

@@ -17,13 +17,13 @@ RES = REPO / "results"
 PROG = re.compile(r"^\[\s*(\d+)/(\d+)\].*elapsed ([\d.]+)m eta ([\d.]+)m")
 TODO = re.compile(r"runs to do")
 # (name, log, known total over all chunks of that log)
-JOBS = [("Step 1 diagnosis, Continual ImageNet (GPU)", RES / "diag.log", 14)]
-# planned finish (8 Dec 15:25 launch, 5 waves x ~1.75 h + 30-min rest every 2 h). Replaced by a
-# measured estimate once runs complete: remaining runs x average time per finished run.
+JOBS = [("Step 3: Continual ImageNet, fresh seeds 16-23 (GPU)", RES / "step3_gpu.log", 64),
+        ("Step 3: high-replay DQN, fresh seeds 16-23 (CPU)", RES / "step3_cpu.log", 80)]
+# planned finish (10 Dec 04:45 launch, incl. 30-min rest every 2 h). Replaced by a measured
+# estimate once runs complete: remaining runs x average time per finished run.
 import datetime as _dt
-PLAN = {JOBS[0][0]: _dt.datetime(2026, 12, 9, 22, 30)}
-START = {JOBS[0][0]: _dt.datetime(2026, 12, 9, 10, 58)}  # effective start: shutdown gap removed
-COUNT = {JOBS[0][0]}  # parallel single-run calls: progress = number of "completed" lines
+PLAN = {JOBS[0][0]: _dt.datetime(2026, 12, 14, 20, 0), JOBS[1][0]: _dt.datetime(2026, 12, 13, 20, 0)}
+START = {JOBS[0][0]: _dt.datetime(2026, 12, 12, 8, 9), JOBS[1][0]: _dt.datetime(2026, 12, 12, 8, 9)}
 
 
 def finish_time(name, p):
@@ -46,7 +46,7 @@ def progress(log, known=None):
         lines = log.read_text(errors="replace").splitlines()
     except FileNotFoundError:
         return None
-    if known and str(log).endswith("diag.log"):
+    if known and (str(log).endswith("diag.log") or ("step2_" in str(log) or "step3_" in str(log))):
         done = sum(" completed " in ln for ln in lines)
         return {"done": done, "total": known, "eta": None, "finished": done,
                 "queue_done": any("QUEUE_DONE" in ln for ln in lines)}
@@ -95,11 +95,15 @@ def mean_last(folder, metric):
 
 def previews():
     out = []
-    ci = ("ReLU", "LReLU-0.3", "DARL-B-tuned", "ReLU-ReDo-tuned", "ReLU-CBP-tuned", "ReLU-SnP", "ReLU-L2Init")
-    out.append(("Step 1 diagnosis (seeds 0-1) — last acc / drop", [
-        (arm, [mean_of(RES / "tier_ci_diag" / "cimg" / arm, "summary", m) for m in ("last_acc", "plasticity_drop")]) for arm in ci]))
-    out.append(("S1 reference (seeds 0-5) — last acc / drop", [
-        (arm, [mean_of(RES / "tier_ci" / "cimg" / arm, "summary", m) for m in ("last_acc", "plasticity_drop")]) for arm in ci]))
+    ci = ("DARL-L2Init", "DARL-B-tuned", "ReLU", "LReLU-0.3", "ReLU-ReDo-tuned", "ReLU-CBP-tuned", "ReLU-SnP", "ReLU-L2Init")
+    out.append(("Step 2 Continual ImageNet (fresh seeds 10-15) — last acc / drop", [
+        (arm, [mean_of(RES / "step3_ci" / "cimg" / arm, "summary", m) for m in ("last_acc", "plasticity_drop")]) for arm in ci]))
+    mlp = ("DARL-L2Init", "DARL-B-tuned", "ReLU", "ReLU-ReDo-tuned-w", "ReLU-SnP-w", "ReLU-L2Init-w", "ReLU-CBP-w")
+    out.append(("Step 2 MLP width 1024 (seeds 10-19) — MNIST / CIFAR", [
+        (arm, [mean_of(RES / "step2_mlp" / t / arm, "summary", "last_acc") for t in ("randlabel_hard", "cifar_randlabel")]) for arm in mlp]))
+    out.append(("Step 2 DQN rr16 (seeds 10-15) — breakout / space inv.", [
+        (arm, [mean_of(RES / "step3_rl16" / g / arm, "summary", "final_return") for g in ("breakout", "space_invaders")])
+        for arm in ("DARL-L2Init", "DARL-B-tuned", "ReLU", "ReLU-ReDo")]))
     return out
 
 

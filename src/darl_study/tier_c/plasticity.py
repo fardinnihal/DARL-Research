@@ -188,7 +188,9 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
         redo_tau, redo_every = cfg.get("redo_tuned", REDO_TUNED) or _untuned(arm)
     snp = cfg.get("snp", SNP_TUNED) if arm.startswith("ReLU-SnP") else None
     l2 = cfg.get("l2init", L2INIT_TUNED) if arm.startswith("ReLU-L2Init") else None
-    if arm.startswith("ReLU-SnP") and snp is None or arm.startswith("ReLU-L2Init") and l2 is None:
+    if arm == "DARL-L2Init":  # step 2 variant V-b: strength must be given (held-out selection)
+        l2 = cfg.get("l2init")
+    if arm.startswith("ReLU-SnP") and snp is None or (arm.startswith("ReLU-L2Init") or arm == "DARL-L2Init") and l2 is None:
         _untuned(arm)
     theta0 = [q.detach().clone() for q in model.parameters()] if l2 is not None else None
     snp_gen = torch.Generator().manual_seed(sd["act"] + 3)
