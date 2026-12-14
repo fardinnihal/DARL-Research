@@ -202,7 +202,7 @@ Full report: [results/step2_report.md](results/step2_report.md).
 - **P2 met:** the fix works for the predicted reason. Weight growth falls from 2.95× to 1.00×, lower on every
   seed.
 - With only 6 seeds, the Holm-corrected p-value against the 6 competitors cannot go below 0.19. Step 3
-  adds seeds to address this.
+  added seeds to address this (Section 4.7).
 
 **DQN, replay ratio 16** (6 seeds, normalised to ReLU at replay ratio 4 on the same seeds):
 
@@ -221,7 +221,33 @@ the high replay ratio (pre-registered half-recovery bar: 0.873).
 - MNIST: 0.872, slightly below DARL (0.884). This fails the pre-registered "must not get worse by more than
   0.01" check by 0.002. Shrink & Perturb is best on this task (0.912). Reported as a failure.
 
-### 4.7 Computational cost
+### 4.7 Confirmation with more fresh seeds (step 3)
+
+Seeds 16–23 added (nothing re-tuned), pooled with step 2 for **14 seeds per method**. Criteria:
+[proposal/PREREG_STEP3.md](proposal/PREREG_STEP3.md). Full report: [results/step3_report.md](results/step3_report.md).
+
+**Continual ImageNet, 14 seeds:**
+
+| Method | Final accuracy | DARL + L2-Init wins | Holm-corrected p |
+|---|---|---|---|
+| **DARL + L2-Init** | **0.877** | – | – |
+| ReDo (tuned) | 0.867 | 14/14 | 0.0007 |
+| L2-Init | 0.862 | 14/14 | 0.0007 |
+| CBP (tuned) | 0.861 | 14/14 | 0.0007 |
+| Shrink & Perturb | 0.860 | 14/14 | 0.001 |
+| LeakyReLU-0.3 | 0.856 | 14/14 | 0.0007 |
+| DARL (previous version) | 0.799 | 14/14 | p = 0.00006 (one-sided) |
+| ReLU | 0.514 | 14/14 | 0.0007 |
+
+**DQN, replay ratio 16, 14 seeds:** DARL + L2-Init 0.992, ReDo 0.843, DARL 0.833, ReLU 0.755.
+DARL + L2-Init wins 14/14 against both DARL and ReDo (Holm p = 0.0002).
+
+- **Q1, Q2 and Q3 all met:** DARL + L2-Init is **significantly better than every competitor** on Continual
+  ImageNet and in high-replay RL, and its weight growth stays at 1.00× against 2.97× for DARL (lower on 14/14 seeds).
+- **Replication:** on the new seeds 16–23 alone, every result points the same way as in step 2 (8/8 wins in
+  every comparison).
+
+### 4.8 Computational cost
 
 Training time per step on the Continual ImageNet network (median of 5 repeats):
 
@@ -257,8 +283,7 @@ that must adapt to new hospitals and scanners.
 
 - **Scale.** All networks are small (up to 1024 units per layer, a 5-layer CNN), because all compute runs on
   a single Mac. Results on large models remain to be shown.
-- **Seeds.** The most expensive experiments use 6 seeds per method, which limits statistical power after
-  correction; step 3 extends this to 14.
+- **Seeds.** Continual ImageNet and RL use 14 seeds per method for the final method; the earlier rounds used 6.
 - **Normalisation.** With LayerNorm or BatchNorm units rarely die, so DARL alone brings little benefit there
   (relevant for Transformers and modern CNNs).
 - **Training cost.** +26% per training step in the current code.
@@ -274,8 +299,8 @@ that must adapt to new hospitals and scanners.
 | Second round | WP1–WP3, fair baselines B1–B4, Continual ImageNet, high-replay RL, cost | done (progress report 2) |
 | Step 1 | diagnosis of the second cause: weight growth | done |
 | Step 2 | DARL + L2-Init on fresh seeds | done: best on Continual ImageNet and RL |
-| Step 3 | more fresh seeds (16–23, pooled n = 14) for statistical significance ([PREREG_STEP3](proposal/PREREG_STEP3.md)) | **running** |
-| Paper | write-up with the final results | next |
+| Step 3 | more fresh seeds (16–23, pooled n = 14) for statistical significance ([PREREG_STEP3](proposal/PREREG_STEP3.md)) | done: significant against every competitor |
+| Paper | write-up with the final results | **next** |
 
 ## 8. Install and use
 
@@ -374,7 +399,7 @@ tests/                        unit and integration tests
 - Pre-registrations: [baselines](proposal/PREREG_BASELINES.md), [WP1–WP2](proposal/PREREG_WP1_WP2.md),
   [WP3](proposal/PREREG_WP3.md), [scope](proposal/PREREG_SCOPE.md), [diagnosis](proposal/PREREG_DIAG.md),
   [step 2](proposal/PREREG_STEP2.md), [step 3](proposal/PREREG_STEP3.md)
-- Result reports: [diagnosis](results/diag_report.md), [step 2](results/step2_report.md),
+- Result reports: [diagnosis](results/diag_report.md), [step 2](results/step2_report.md), [step 3](results/step3_report.md),
   [baselines](results/baselines_report.md), [work packages](results/wp_report.md), [WP3](results/wp3_report.md),
   [hypotheses](results/hypotheses_report.md)
 
