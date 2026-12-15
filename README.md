@@ -400,7 +400,7 @@ tests/                        unit and integration tests
 - Progress report 2 (17 pages): [progress_report2/DARL_Progress_Report_2.pdf](progress_report2/DARL_Progress_Report_2.pdf)
 - Pre-registrations: [baselines](proposal/PREREG_BASELINES.md), [WP1–WP2](proposal/PREREG_WP1_WP2.md),
   [WP3](proposal/PREREG_WP3.md), [scope](proposal/PREREG_SCOPE.md), [diagnosis](proposal/PREREG_DIAG.md),
-  [step 2](proposal/PREREG_STEP2.md), [step 3](proposal/PREREG_STEP3.md)
+  [step 2](proposal/PREREG_STEP2.md), [step 3](proposal/PREREG_STEP3.md), [step 4](proposal/PREREG_STEP4.md)
 - Result reports: [diagnosis](results/diag_report.md), [step 2](results/step2_report.md), [step 3](results/step3_report.md),
   [baselines](results/baselines_report.md), [work packages](results/wp_report.md), [WP3](results/wp3_report.md),
   [hypotheses](results/hypotheses_report.md)
