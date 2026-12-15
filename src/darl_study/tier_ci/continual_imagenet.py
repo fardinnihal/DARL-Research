@@ -34,18 +34,23 @@ from darl_study import arms
 from darl_study.activations import darl_tracking
 
 DATA = Path(__file__).resolve().parents[3] / "data" / "imagenet32" / "ci.npy"
+MVTEC = Path(__file__).resolve().parents[3] / "data" / "mvtec" / "mvtec64.npz"
 TASKS = {"cimg": dict(n_tasks=500, epochs=100, batch=100, opt="sgd", lr=0.01, momentum=0.9, device="cpu",
-                      redo_every=1000, redo_tau=0.1, cbp_rate=1e-4, cbp_maturity=100)}
+                      redo_every=1000, redo_tau=0.1, cbp_rate=1e-4, cbp_maturity=100),
+         # step 4, I1 (proposal/PREREG_STEP4.md): continual visual inspection on MVTec AD at 64x64
+         "mvtec": dict(n_tasks=300, epochs=50, batch=32, opt="adam", lr=1e-3, momentum=0.9, device="cpu",
+                       redo_every=1000, redo_tau=0.1, cbp_rate=1e-4, cbp_maturity=100)}
 N_TRAIN, N_TEST = 600, 100
 _MEAN = None
 
 
 class Net(nn.Module):
-    def __init__(self, arm: str, seed: int):
+    def __init__(self, arm: str, seed: int, spatial: int = 4):
         super().__init__()
         s = np.random.SeedSequence(seed).generate_state(5)
+        self.spatial = spatial  # positions per channel after the last pool: 2x2 (32x32 input), 6x6 (64x64)
         self.convs = nn.ModuleList([nn.Conv2d(3, 32, 5), nn.Conv2d(32, 64, 3), nn.Conv2d(64, 128, 3)])
-        self.fcs = nn.ModuleList([nn.Linear(512, 128), nn.Linear(128, 128)])
+        self.fcs = nn.ModuleList([nn.Linear(128 * spatial, 128), nn.Linear(128, 128)])
         self.head = nn.Linear(128, 2)
         widths = [32, 64, 128, 128, 128]
         self.acts = nn.ModuleList([arms.make(arm, w, int(s[i])) for i, w in enumerate(widths)])
@@ -71,11 +76,11 @@ class Net(nn.Module):
         return [(mods[l], mods[l + 1]) for l in range(5)]
 
 
-def _out_cols(l: int, idx: torch.Tensor) -> torch.Tensor:
+def _out_cols(l: int, idx: torch.Tensor, sp: int = 4) -> torch.Tensor:
     """Columns of the outgoing weight that belong to hidden units ``idx`` of layer l
-    (conv3 -> fc1 flattens 128 channels x 2 x 2)."""
+    (conv3 -> fc1 flattens 128 channels x sp positions)."""
     if l == 2:
-        return (idx[:, None] * 4 + torch.arange(4, device=idx.device)[None]).flatten()
+        return (idx[:, None] * sp + torch.arange(sp, device=idx.device)[None]).flatten()
     return idx
 
 
@@ -100,7 +105,7 @@ def _reinit_units(net: Net, opt, l: int, idx: torch.Tensor, gen) -> None:
     inc, out = net.layers()[l]
     idx = idx.to(inc.weight.device)
     _he_(inc, idx, gen)
-    cols = _out_cols(l, idx)
+    cols = _out_cols(l, idx, net.spatial)
     out.weight[:, cols] = 0.0
     _clear_opt(opt, inc.weight, (idx,))
     _clear_opt(opt, inc.bias, (idx,))
@@ -145,7 +150,7 @@ class CBP:
             _, out = self.net.layers()[l]
             ow = out.weight.abs()
             if l == 2:
-                ow = ow.view(ow.shape[0], 128, 4).sum(2)
+                ow = ow.view(ow.shape[0], 128, self.net.spatial).sum(2)
             elif ow.dim() == 4:
                 ow = ow.sum((2, 3))
             contrib = (_unit_mean_abs(h.detach()) * ow.sum(0)).cpu()
@@ -235,6 +240,47 @@ def _task_classes(seed: int, n_tasks: int) -> np.ndarray:
     return np.array(pairs[:n_tasks])
 
 
+def _cimg_tasks(seed: int, n_tasks: int, rng):
+    """Continual ImageNet tasks; consumes ``rng`` exactly as the original inline loop did."""
+    X = _data()
+    for c0, c1 in _task_classes(seed, n_tasks):
+        if rng.rand() < 0.5:
+            c0, c1 = c1, c0
+        xtr = torch.from_numpy(np.concatenate([X[c0, :N_TRAIN], X[c1, :N_TRAIN]])).float().div_(255)
+        xte = torch.from_numpy(np.concatenate([X[c0, N_TRAIN:], X[c1, N_TRAIN:]])).float().div_(255)
+        ytr = torch.cat([torch.zeros(N_TRAIN), torch.ones(N_TRAIN)]).long()
+        yte = torch.cat([torch.zeros(N_TEST), torch.ones(N_TEST)]).long()
+        yield xtr, ytr, xte, yte
+
+
+def _mvtec_tasks(seed: int, n_tasks: int, rng):
+    """Step 4, I1: a production line switching between the 15 MVTec AD products (proposal/PREREG_STEP4.md).
+    Per seed and product a fixed test split (30% of defective images, at least 5, plus as many good ones);
+    each visit trains on all other defective images plus an equal, freshly drawn set of good images."""
+    Z = np.load(MVTEC)
+    prods = sorted({k.split("/")[0] for k in Z.files})
+    srng = np.random.RandomState(seed + 104729)
+    split = {}
+    for p in prods:
+        good, bad = Z[p + "/good"], Z[p + "/bad"]
+        gi, bi = srng.permutation(len(good)), srng.permutation(len(bad))
+        nt = max(5, int(round(0.3 * len(bad))))
+        split[p] = (good[gi[nt:]], bad[bi[nt:]], good[gi[:nt]], bad[bi[:nt]])
+    order = []
+    while len(order) < n_tasks:
+        order += [prods[i] for i in srng.permutation(len(prods))]
+    for p in order[:n_tasks]:
+        gtr, btr, gte, bte = split[p]
+        g = gtr[rng.choice(len(gtr), len(btr), replace=len(gtr) < len(btr))]
+        c0, c1 = (g, btr) if rng.rand() < 0.5 else (btr, g)
+        e0, e1 = (gte, bte) if c0 is g else (bte, gte)
+        xtr = torch.from_numpy(np.concatenate([c0, c1])).float().div_(255)
+        xte = torch.from_numpy(np.concatenate([e0, e1])).float().div_(255)
+        ytr = torch.cat([torch.zeros(len(c0)), torch.ones(len(c1))]).long()
+        yte = torch.cat([torch.zeros(len(e0)), torch.ones(len(e1))]).long()
+        yield xtr, ytr, xte, yte
+
+
 def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     torch.set_num_threads(1)
     arm, seed = spec["arm"], spec["seed"]
@@ -244,7 +290,8 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
     s_init, s_act, s_data, s_rest = (int(k.generate_state(1)[0]) for k in ss)
     torch.manual_seed(s_init)
     dev = torch.device(cfg["device"])
-    net = Net(arm, s_act)
+    mvtec = spec["task"] == "mvtec"
+    net = Net(arm, s_act, spatial=36 if mvtec else 4)
     g_init = torch.Generator().manual_seed(s_init)
     with torch.no_grad():
         for m in list(net.convs) + list(net.fcs) + [net.head]:
@@ -259,38 +306,34 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
         opt = torch.optim.Adam(params, lr=cfg["lr"])
     use_redo = arms.uses_redo(arm)
     redo_tau, redo_every = cfg["redo_tau"], cfg["redo_every"]
+    if arm.endswith("-L2Init") and "l2init" not in spec.get("override", {}):
+        raise ValueError(f"{arm}: hyperparameter 'l2init' must be given (selected on held-out seeds)")
     if arm.startswith("ReLU-ReDo-tuned") or arm.startswith("ReLU-SnP") or arm.startswith("ReLU-L2Init") \
-            or arm.startswith("ReLU-CBP") or arm == "DARL-L2Init":
+            or arm.startswith("ReLU-CBP") or arm == "DARL-L2Init" or arm == "ReLU-ReDo-L2Init":
         need = {"ReLU-ReDo": "redo", "ReLU-SnP": "snp", "ReLU-L2Init": "l2init", "ReLU-CBP": "cbp_rate",
                 "DARL-L2Init": "l2init"}
         key = next(v for k, v in need.items() if arm.startswith(k))
         if key not in spec.get("override", {}):
             raise ValueError(f"{arm}: hyperparameter '{key}' must be given (selected on held-out seeds)")
-    if arm.startswith("ReLU-ReDo-tuned"):
+    if arm.startswith("ReLU-ReDo-tuned") or arm == "ReLU-ReDo-L2Init":
         redo_tau, redo_every = cfg["redo"]
     snp = cfg.get("snp") if arm.startswith("ReLU-SnP") else None
-    l2 = cfg.get("l2init") if arm.startswith("ReLU-L2Init") or arm == "DARL-L2Init" else None
+    l2 = cfg.get("l2init") if arm.startswith("ReLU-L2Init") or arm.endswith("-L2Init") else None
     cbp = CBP(net, opt, cfg["cbp_rate"], cfg["cbp_maturity"], seed=s_rest) if arm.startswith("ReLU-CBP") else None
     theta0 = [p.detach().clone() for p in params] if l2 else None
     gen = torch.Generator().manual_seed(s_rest)
     rng = np.random.RandomState(s_data % 2**32)
 
-    X = _data()
-    pairs = _task_classes(seed, cfg["n_tasks"])
+    task_iter = _mvtec_tasks(seed, cfg["n_tasks"], rng) if mvtec else _cimg_tasks(seed, cfg["n_tasks"], rng)
     accs, health, steps, n_redo = [], [], 0, 0
     diags = []
     status = "completed"
     try:
-        for t, (c0, c1) in enumerate(pairs):
-            if rng.rand() < 0.5:
-                c0, c1 = c1, c0
-            xtr = torch.from_numpy(np.concatenate([X[c0, :N_TRAIN], X[c1, :N_TRAIN]])).float().div_(255)
-            xte = torch.from_numpy(np.concatenate([X[c0, N_TRAIN:], X[c1, N_TRAIN:]])).float().div_(255)
+        for t, (xtr, ytr, xte, yte) in enumerate(task_iter):
             mu = xtr.mean((0, 2, 3), keepdim=True)
             sd = xtr.std((0, 2, 3), keepdim=True) + 1e-5
             xtr, xte = ((xtr - mu) / sd).to(dev), ((xte - mu) / sd).to(dev)
-            ytr = torch.cat([torch.zeros(N_TRAIN), torch.ones(N_TRAIN)]).long().to(dev)
-            yte = torch.cat([torch.zeros(N_TEST), torch.ones(N_TEST)]).long().to(dev)
+            ytr, yte = ytr.to(dev), yte.to(dev)
             with torch.no_grad():  # fresh 2-unit head for every task
                 net.head.weight.copy_((torch.randn(net.head.weight.shape, generator=gen) * math.sqrt(2.0 / 128)).to(dev))
                 net.head.bias.zero_()
@@ -307,8 +350,13 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
                 perm = torch.from_numpy(rng.permutation(n)).to(dev)
                 for i in range(0, n, cfg["batch"]):
                     b = perm[i:i + cfg["batch"]]
+                    xb = xtr[b]
+                    if mvtec:  # random horizontal / vertical flips (inspection images)
+                        fh, fv = rng.rand(2) < 0.5
+                        xb = xb.flip(3) if fh else xb
+                        xb = xb.flip(2) if fv else xb
                     with darl_tracking(net):
-                        out, post = net.forward_full(xtr[b])
+                        out, post = net.forward_full(xb)
                     loss = F.cross_entropy(out, ytr[b])
                     if l2:
                         loss = loss + l2 * sum(((p - p0) ** 2).sum() for p, p0 in zip(params, theta0))
@@ -327,10 +375,11 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
                 acc = float((net(xte).argmax(1) == yte).float().mean())
             net.train()
             accs.append(acc)
-            if t % 25 == 24 or t == len(pairs) - 1:
+            if t % 25 == 24 or t == cfg["n_tasks"] - 1:
                 health.append({"task": t, **_dead(net, xtr[:500])})
             if cfg.get("diag") and (t % 10 == 9 or t == 0):
-                bal = torch.cat([torch.arange(250), torch.arange(N_TRAIN, N_TRAIN + 250)]).to(dev)  # both classes
+                bal = (torch.cat([torch.arange(250), torch.arange(N_TRAIN, N_TRAIN + 250)]) if not mvtec
+                       else torch.arange(len(ytr))).to(dev)  # both classes
                 diags.append({"task": t, "acc": acc, **_diag(net, xtr[bal], ytr[bal])})
     except FloatingPointError:
         status = "nonfinite"

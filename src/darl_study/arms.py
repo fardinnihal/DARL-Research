@@ -86,6 +86,9 @@ ARMS: Dict[str, Tuple[Factory, bool]] = {
     # next round, step 2 (proposal/PREREG_DIAG.md, variant V-b picked by scripts/diag_report.py):
     # DARL-B-tuned plus the L2-Init penalty; its strength is chosen on held-out seeds only
     "DARL-L2Init": (_darl(DARL_TUNED), False),
+    # step 4, N1 (proposal/PREREG_STEP4.md): other plasticity fixes plus the same L2-Init penalty
+    "ReLU-ReDo-L2Init": (lambda n, s: nn.ReLU(), True),
+    "LReLU-0.3-L2Init": (lambda n, s: nn.LeakyReLU(0.3), False),
 }
 
 

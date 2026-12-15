@@ -10,6 +10,7 @@
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 \usepackage{enumitem}
+\usepackage{float}
 \setlist{itemsep=0.2ex,topsep=0.5ex}
 
 \newtheorem{proposition}{Proposition}
@@ -18,56 +19,52 @@
 \newcommand{\E}{\mathbb{E}}
 \newcommand{\1}{\mathbf{1}}
 
-\title{Where Should the Leak Go?\\[0.3ex]
-\large Targeted, Random and Noisy Negative Slopes for Dying ReLUs and Loss of Plasticity}
+\title{Dead Units Are Only Half the Story:\\[0.3ex]
+\large Diagnosing and Removing Two Causes of Plasticity Loss in Continually Learning Systems}
 \author{\pending{Authors and affiliations}}
-\date{}
+\date{\pending{Draft v2, 15 December 2026}}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Rectified linear units (ReLUs) can \emph{die}: a unit whose pre-activation is negative on every input receives no gradient and never recovers. Dead units cause collapse of deep narrow networks and accumulate in continually trained models, where they are a leading cause of \emph{loss of plasticity}. The usual remedies give every unit the same small negative slope (LeakyReLU), learn it (PReLU), randomise it (RReLU), or reset dormant units (ReDo). We study a question these methods leave open: \emph{does it matter which units receive the leak?} We introduce DARL (Deadness-Adaptive Rectified Linear unit), which tracks each unit's recent inactivity with an exponential moving average and raises that unit's negative slope only while it is dying, and we test it against activation, reset and regularisation baselines and five causal controls that keep the amount of leak fixed but change where or when it is applied (slope-matched, frozen, state-shuffled, random and \emph{inverse} placement), with pre-registered hypotheses, paired seeds and multiplicity-corrected tests over more than 10{,}000 training runs. Four findings emerge. (i)~In a static regression benchmark that replicates the dying-ReLU collapse of \citet{lu2020dying}, DARL removes collapse (0\% vs.\ 74--96\% for ReLU) but a \emph{shuffled} placement leaves fewer dead units than targeted placement: a deterministic high slope lets a dying unit settle into a stable negative, linear regime, which we call the \emph{leaky-linear trap}. We show that zero-mean slope noise adds an implicit penalty on each unit's negative-branch energy (exact for a linear read-out), which explains why shuffled, random and RReLU slopes escape the trap and why the effect vanishes when slopes are resampled slowly. (ii)~In continual learning without normalisation, placement matters causally: giving the leak to healthy rather than dying units destroys plasticity, and the same slopes shuffled across units lose 6 points on the two hardest sequences. (iii)~Against baselines tuned on held-out seeds (ReDo, continual backpropagation, Shrink \& Perturb, L2-init, CReLU), DARL is best on sequential random-label CIFAR-10 (77.3\% vs.\ at most 63.0\%) but not on random-label MNIST, where CReLU (99.9\%), tuned ReDo (71.0\%) and Shrink \& Perturb (64.0\%) beat it (61.1\%). (iv)~At four times the width (1024 units), the strongest baselines at width 256 degrade (CReLU to 76.0\% and 34.7\%, tuned ReDo to 10.8\% and 13.8\%), while DARL, whose hyperparameters were never tuned on these tasks, reaches 88.6\% and 74.5\% and is significantly better than all nine competitors on both sequences and every seed. When every baseline is re-tuned at width 1024, Shrink \& Perturb overtakes DARL on MNIST (90.7\% vs.\ 88.6\%) but stays at chance on CIFAR-10 (10.8\%); DARL is the only method that remains strong on both sequences at both widths. We also report where DARL does not help: with LayerNorm, tuned ReDo is better and a dormancy-based DARL signal does not close the gap; in DQN on MinAtar, including a pre-registered game-switching protocol, ReLU loses no plasticity and DARL brings no gain; in CIFAR-10 CNNs and a small character-level GPT, no units die and all methods are equivalent. DARL folds into a standard PReLU layer for inference, so it adds no deployment cost. All follow-up experiments were pre-registered; we release code, pre-registrations and all per-run results.
+Machine-learning systems in manufacturing, such as visual quality inspection on production lines whose products and defects keep changing and learning-based controllers that must learn from little real interaction, have to keep learning after deployment. Deep networks trained this way gradually lose the ability to learn, a phenomenon known as \emph{loss of plasticity}, and the usual industrial remedy is still to retrain from scratch. The best-known cause is \emph{dead} rectified linear units, which output zero and receive no gradient. We introduce DARL (Deadness-Adaptive Rectified Linear unit), which tracks each unit's recent inactivity and raises that unit's negative slope only while it is dying, without resetting weights, without task boundaries and with no cost at inference, where it folds into a standard PReLU. In a pre-registered study of more than 11{,}000 training runs, DARL removes the dead-unit cause reliably: it prevents the collapse of deep narrow networks, preserves plasticity in continual learning where reset and regularisation baselines tuned on held-out seeds each fail on at least one dataset or width, and on Continual ImageNet keeps 99.9\% of its units alive where ReLU loses 77\%. Yet on Continual ImageNet DARL still loses 8 points of accuracy and falls 6--7 points behind tuned baselines. Because DARL removes dead units so cleanly, this residual loss can be studied in isolation. A pre-registered diagnosis of four candidate mechanisms identifies one: \emph{weight growth}. DARL's parameter norm grows threefold over 400 tasks, more than any other method, and tracks the accuracy loss (Spearman $\rho=-0.85$), while feature rank, slope saturation and gradient attenuation do not. The remedy chosen by a rule fixed before the diagnosis, DARL with an L2 penalty towards the initial weights (DARL + L2-Init), is evaluated only on fresh seeds never used before. On Continual ImageNet (14 seeds) it reaches 87.7\% final accuracy and beats every competitor (ReDo, continual backpropagation, Shrink \& Perturb, L2-Init and LeakyReLU) on all 14 seeds (Holm-corrected $p\le0.001$), against 79.9\% for DARL, whose weight growth it removes (1.00$\times$ against 2.97$\times$, lower on every seed). In DQN at a high replay ratio, where ReLU loses a quarter of its performance, DARL + L2-Init recovers 99\% of the low-replay score against 84\% for ReDo (14/14 seeds, $p<0.001$). We also report where the method does not help, including networks with LayerNorm and one random-label MLP task on which the added penalty costs 1.2 points. \pending{Industrial result on continual MVTec AD inspection and the combination ablation: step 4, running.} Code, pre-registrations and all per-run results are released.
 \end{abstract}
 
-\noindent\textbf{Keywords:} rectified linear unit; dying ReLU; activation functions; loss of plasticity; continual learning; dormant neurons; implicit regularisation.
+\noindent\textbf{Keywords:} loss of plasticity; continual learning; dying ReLU; weight growth; activation functions; reinforcement learning; industrial visual inspection.
 
 %=====================================================================
 \section{Introduction}
 %=====================================================================
 
-The rectified linear unit $\phi(z)=\max(0,z)$ \citep{nair2010rectified,glorot2011deep} remains the default hidden nonlinearity of deep networks because it is cheap, non-saturating for positive inputs and produces sparse activations. Its zero gradient for negative inputs has a well-known cost. A unit whose pre-activation is negative for every input in the data distribution outputs zero, receives zero gradient and cannot recover: it is \emph{dead}. In deep and narrow networks, dead units can make the whole network collapse to a constant function; \citet{lu2020dying} prove that this happens with probability tending to one as depth grows at fixed width, and observe it in 93.6\% of He-initialised 10-layer width-2 networks trained to fit $|x|$. In networks trained for a long time on changing data, dead and dormant units accumulate and the network gradually loses the ability to fit new targets, a phenomenon called \emph{loss of plasticity} \citep{lyle2023understanding,sokar2023dormant,dohare2024loss}.
+\paragraph{Industrial motivation.} Many deployed learning systems never stop training. In manufacturing, visual quality-inspection models must learn new products and new defect types as production lines change, and learning-based controllers for robots and processes must adapt from limited, expensive real interaction, which forces them to reuse each experience many times. In both cases, a model that gradually loses the ability to learn is a practical problem: the standard remedy is to retrain from scratch, which costs compute and downtime and discards what the model has learned. \citet{dohare2024loss} showed in \emph{Nature} that standard deep networks trained on a long sequence of tasks do lose this ability, a phenomenon called \emph{loss of plasticity} \citep{lyle2023understanding,sokar2023dormant}. In reinforcement learning, it is most severe exactly in the sample-efficient regime that real-world control needs: high replay ratios, with many gradient updates per environment step \citep{nikishin2022primacy,doro2023sample}.
 
-Existing remedies fall into four families. \emph{Leaky} rectifiers give every unit a fixed negative slope \citep{maas2013rectifier}, learn it by gradient descent \citep{he2015delving}, or draw it at random during training \citep{xu2015empirical}. \emph{Smooth} activations (ELU, SELU, GELU, SiLU, Mish; \citealp{clevert2016elu,klambauer2017selu,hendrycks2016gelu,elfwing2018silu,misra2020mish}) have non-zero gradient everywhere but lose exact sparsity. \emph{Initialisation} schemes such as randomised asymmetric initialisation (RAI; \citealp{lu2020dying}) reduce dying at the start of training only. \emph{Reset} methods such as ReDo \citep{sokar2023dormant} and continual backpropagation \citep{dohare2024loss} periodically re-initialise dormant units, discarding their learned weights.
+\paragraph{Dead units.} The best-known cause of plasticity loss is the \emph{dying} rectified linear unit. A ReLU $\phi(z)=\max(0,z)$ \citep{nair2010rectified,glorot2011deep} whose pre-activation is negative for every input outputs zero, receives zero gradient and cannot recover. In deep narrow networks, dead units make the whole network collapse to a constant function \citep{lu2020dying}; in continually trained networks, they accumulate until the network can no longer fit new targets \citep{sokar2023dormant,dohare2024loss}. Existing remedies give every unit the same negative slope (LeakyReLU; \citealp{maas2013rectifier}), learn it (PReLU; \citealp{he2015delving}), randomise it (RReLU; \citealp{xu2015empirical}), or periodically re-initialise inactive units, discarding their learned weights (ReDo, \citealp{sokar2023dormant}; continual backpropagation, \citealp{dohare2024loss}).
 
-All leaky rectifiers share one design choice: the leak is placed without regard to which units need it. LeakyReLU gives it to every unit; PReLU's slope follows the training loss, not the unit's health; RReLU spreads it at random. This raises a simple question that, to our knowledge, has not been tested causally: \emph{does it matter where the leak goes?} If dying is a per-unit event, a slope that rises only on units that are dying, and falls again once they recover, should rescue them while leaving healthy units close to ReLU. If instead the benefit of leaky rectifiers comes only from the amount of leak, placement should not matter.
+\paragraph{DARL.} We propose a targeted alternative. The Deadness-Adaptive Rectified Linear unit keeps, for each unit, an exponential moving average $D_j\in[0,1]$ of whether the unit was silent on the current mini-batch, and applies the negative slope $\alpha_j=\alpha_{\min}+(\alpha_{\max}-\alpha_{\min})D_j^{\,p}$. A dying unit receives a large slope, so gradient reaches its weights again; once it fires, $D_j$ decays and the unit returns to a ReLU-like slope by itself. DARL keeps every learned weight, needs no reset schedule and no knowledge of task boundaries, and at inference is exactly a PReLU layer with fixed weights.
 
-We answer this question with a minimal, interpretable mechanism and a battery of causal controls.
-
-\paragraph{DARL.} The Deadness-Adaptive Rectified Linear unit keeps, for each unit $j$, an exponential moving average $D_j\in[0,1]$ of a per-batch deadness signal and applies the negative slope $\alpha_j=\alpha_{\min}+(\alpha_{\max}-\alpha_{\min})D_j^{\,p}$ (Section~\ref{sec:method}). The state is updated without gradients, costs $O(\text{units})$ per step, and is frozen at inference, so a trained DARL layer is exactly a per-channel PReLU with fixed weights.
-
-\paragraph{Causal controls.} To separate \emph{where} the leak goes from \emph{how much} leak there is, we compare DARL with paired controls that share its initial weights and data order: a LeakyReLU whose per-layer slope equals DARL's time-averaged slope (\emph{slope-matched}); DARL's final per-unit slopes applied from step~0 (\emph{frozen}); DARL's slopes randomly permuted across the units of a layer at every step (\emph{shuffled}); per-unit slopes drawn i.i.d.\ at every step (\emph{random}); and the mirror image of DARL that gives the large slope to \emph{healthy} units (\emph{inverse}).
+\paragraph{Dead units are only half the story.} DARL removes dead units reliably, in every setting we tested in which ReLU units die. But on Continual ImageNet, the benchmark of \citet{dohare2024loss}, DARL keeps 99.9\% of its units alive and still loses 8 points of accuracy over 400 tasks, ending 6--7 points behind every tuned baseline. This failure turned out to be the most informative result of the study: because DARL removes dead units so cleanly, the \emph{remaining} plasticity loss can be studied in isolation. We pre-registered four candidate mechanisms and a rule that maps the diagnosis to one remedy before running the diagnosis. Only weight growth met its criterion. The remedy chosen by the rule, adding the L2-Init penalty of \citet{kumar2023maintaining} to DARL, removes the weight growth and turns DARL from the worst of the tuned methods into the best, on fresh seeds and in both supervised and reinforcement learning.
 
 \paragraph{Contributions.}
 \begin{enumerate}
-\item A pre-registered, paired, multiplicity-corrected comparison of DARL with activation, reset and regularisation baselines across three experimental tiers (static regression, CIFAR-10 convolutional networks, and four continual-learning sequences on two datasets), totalling more than 10{,}000 runs.
-\item A causal answer to the placement question. In static training, \emph{random} placement beats targeted placement on dead units; in continual learning, targeted placement is necessary (inverse placement destroys plasticity) and beats the same slopes shuffled across units.
-\item A mechanism for the first result, the \emph{leaky-linear trap}, and a second-order analysis (Proposition~\ref{prop:noise}) showing that zero-mean slope noise penalises each unit's negative-branch energy, which explains the advantage of shuffled, random and RReLU slopes and its dependence on the resampling rate.
-\item A comparison with five plasticity baselines tuned on held-out seeds, at two widths. DARL, tuned only on the static benchmark, is the best method on random-label CIFAR-10 at both widths, even against baselines re-tuned at width 1024, but not on random-label MNIST, where CReLU, tuned ReDo and Shrink \& Perturb win at width 256 and re-tuned Shrink \& Perturb wins at width 1024 (Section~\ref{sec:baselines}). It is the only method that is strong on both sequences at both widths.
-\item A map of where DARL does \emph{not} help: networks with LayerNorm, DQN on MinAtar (also under game switching), CIFAR-10 CNNs and a small Transformer (Section~\ref{sec:limits}); and a pre-registered search for the non-dead form of plasticity loss, in which only the gradient norm met the criterion (Section~\ref{sec:second}).
+\item \textbf{A method for continually learning systems}, DARL + L2-Init, which addresses two separate causes of plasticity loss: dead units (DARL) and weight growth (L2-Init). On Continual ImageNet it beats ReDo, continual backpropagation, Shrink \& Perturb, L2-Init and LeakyReLU on all 14 fresh seeds (Holm $p\le0.001$; Section~\ref{sec:fix}); in DQN at a high replay ratio it reaches 99\% of the low-replay-ratio score, where ReLU reaches 75\% and ReDo 84\% (14/14 seeds; Section~\ref{sec:rl}). It costs nothing at inference.
+\item \textbf{Evidence that plasticity loss has (at least) two separable causes.} DARL isolates the non-dead cause; a pre-registered diagnosis identifies weight growth (Spearman $\rho=-0.85$ with accuracy) and rules out feature-rank collapse, slope saturation and gradient attenuation; removing the weight growth removes the residual loss (Sections~\ref{sec:cimg}--\ref{sec:fix}).
+\item \textbf{A causal study of where the leak should go.} In continual learning, targeted placement is necessary: giving the same slopes to healthy units destroys plasticity, and shuffling them across units costs 6 points. In static training, a deterministic targeted slope traps dying units in a linear regime, and we show that slope noise acts as an implicit penalty on each unit's negative branch (Proposition~\ref{prop:noise}; Sections~\ref{sec:theory} and~\ref{sec:mech}).
+\item \textbf{Robustness against tuned baselines.} In continual MLPs, DARL is the only method that stays strong on both random-label datasets at both widths without re-tuning; each competitor, even re-tuned on held-out seeds, collapses on at least one of them (Section~\ref{sec:baselines}).
+\item \textbf{A rigorous and transparent protocol}: every follow-up experiment pre-registered with its pass/fail criterion; baselines tuned only on held-out seeds; final claims tested on fresh seeds; paired, multiplicity-corrected tests; and a full map of the settings in which the method does \emph{not} help (Section~\ref{sec:limits}).
 \end{enumerate}
-
-\paragraph{Pre-registration.} The hypotheses of Tiers A--C were fixed in the research proposal. Every experiment added after the first results (Sections~\ref{sec:baselines}--\ref{sec:second}) was specified in a dated pre-registration file, with its success criterion, before it was run; exploratory analyses are labelled as such. Several pre-registered criteria were \emph{not} met, and we report them.
 
 %=====================================================================
 \section{Related work}
 %=====================================================================
 
-\paragraph{Dying ReLUs.} \citet{lu2020dying} analyse dying in deep narrow networks, prove collapse with probability approaching one as depth grows, and propose RAI. \citet{douglas2018relu} analyse single-unit dynamics that drive units into the dead region. Our Tier~A reproduces the collapse rates of \citet{lu2020dying} before any comparison is made.
+\paragraph{Dying ReLUs.} \citet{lu2020dying} analyse dying in deep narrow networks, prove collapse with probability approaching one as depth grows at fixed width, and propose randomised asymmetric initialisation (RAI). \citet{douglas2018relu} analyse single-unit dynamics that drive units into the dead region. Our Tier~A reproduces the collapse rates of \citet{lu2020dying} before any comparison is made.
 
-\paragraph{Leaky and stochastic rectifiers.} LeakyReLU \citep{maas2013rectifier}, PReLU \citep{he2015delving} and RReLU \citep{xu2015empirical} differ in how the negative slope is chosen but not in \emph{which} units receive it. \citet{xu2015empirical} report that randomised slopes reduce overfitting; Proposition~\ref{prop:noise} gives a mechanism for a related effect on dead units.
+\paragraph{Leaky and stochastic rectifiers.} LeakyReLU \citep{maas2013rectifier}, PReLU \citep{he2015delving} and RReLU \citep{xu2015empirical} differ in how the negative slope is chosen but not in \emph{which} units receive it; smooth activations \citep{clevert2016elu,klambauer2017selu,hendrycks2016gelu,elfwing2018silu,misra2020mish} have non-zero gradient everywhere but lose exact sparsity.
 
-\paragraph{Loss of plasticity.} Networks trained on non-stationary data lose the ability to learn \citep{ash2020warm,lyle2023understanding,dohare2024loss}. Proposed causes include dormant units \citep{sokar2023dormant}, feature-rank collapse \citep{kumar2021implicit}, growth of parameter norms and loss of curvature \citep{lyle2023understanding}. Remedies include resetting dormant units \citep{sokar2023dormant}, continual backpropagation \citep{dohare2024loss}, shrinking and perturbing the weights \citep{ash2020warm}, regularising towards the initial weights \citep{kumar2023maintaining}, concatenated ReLUs \citep{shang2016understanding,abbas2023loss}, and normalisation with weight decay \citep{lyle2024disentangling}. In reinforcement learning, plasticity loss is tied to high replay ratios and long training \citep{nikishin2022primacy,sokar2023dormant,abbas2023loss}. We compare with the first five of these, each tuned on held-out seeds. We use the random-label and permuted-input protocols of this literature \citep{goodfellow2013empirical,kumar2021implicit,lyle2023understanding}.
+\paragraph{Loss of plasticity.} Networks trained on non-stationary data lose the ability to learn \citep{ash2020warm,lyle2023understanding,dohare2024loss}. Proposed causes include dormant units \citep{sokar2023dormant}, feature-rank collapse \citep{kumar2021implicit}, and growth of parameter norms and loss of curvature \citep{lyle2023understanding}; \citet{lyle2024disentangling} argue that several mechanisms act independently and that combining interventions is needed. Remedies include resetting dormant units \citep{sokar2023dormant}, continual backpropagation \citep{dohare2024loss}, Shrink \& Perturb \citep{ash2020warm}, L2 regularisation towards the initial weights \citep{kumar2023maintaining}, concatenated ReLUs \citep{shang2016understanding,abbas2023loss}, and normalisation with weight decay \citep{lyle2024disentangling}. Our results give direct evidence for the multi-cause view: with dead units removed by DARL, the residual loss follows weight growth, and adding L2-Init removes it.
+
+\paragraph{Plasticity in reinforcement learning.} In deep RL, plasticity loss is tied to long training and high replay ratios \citep{nikishin2022primacy,sokar2023dormant,abbas2023loss}; increasing the number of updates per environment step improves sample efficiency only if plasticity is maintained \citep{doro2023sample}. We test DARL in DQN \citep{mnih2015human} on MinAtar \citep{young2019minatar} at the default and at a four times higher replay ratio.
 
 \paragraph{Noise as regularisation.} Dropout and other multiplicative noise act, to second order, as data-dependent penalties \citep{srivastava2014dropout,wager2013dropout}. Proposition~\ref{prop:noise} applies the same expansion to noise on the negative slope.
 
@@ -86,7 +83,7 @@ At every training step $t$, the health state is updated from the current mini-ba
 D_j\leftarrow \rho D_j+(1-\rho)\,r_j(\mathcal{B}_t),\qquad
 r_j^{\mathrm{B}}=\1\!\left[z_j(x)\le 0\ \ \forall x\in\mathcal{B}_t\right]. \label{eq:ema}
 \end{equation}
-The primary signal $r^{\mathrm B}$ marks a unit that is silent on the whole batch (for convolutional channels: on every position of every image). We also study a dormancy signal $r^{\mathrm S}$ (normalised mean activation below $\tau=0.025$, following \citealp{sokar2023dormant}) and the inactive fraction $r^{\mathrm F}$. The state starts at $D_j=0$ (ReLU-like slope $\alpha_{\min}$), rises towards 1 while a unit is dying, and decays back when it fires again. A per-step bound follows directly from \eqref{eq:darl}--\eqref{eq:ema}:
+The primary signal $r^{\mathrm B}$ marks a unit that is silent on the whole batch (for convolutional channels: on every position of every image). We also study a dormancy signal $r^{\mathrm S}$ (normalised mean activation below $\tau=0.025$, following \citealp{sokar2023dormant}) and the inactive fraction $r^{\mathrm F}$. The state starts at $D_j=0$ (slope $\alpha_{\min}$), rises towards 1 while a unit is dying, and decays back when it fires again.
 
 \begin{proposition}[Slope smoothness]\label{prop:smooth}
 For $p\ge1$, $|\alpha_j(t+1)-\alpha_j(t)|\le p\,(\alpha_{\max}-\alpha_{\min})(1-\rho)$.
@@ -95,12 +92,19 @@ For $p\ge1$, $|\alpha_j(t+1)-\alpha_j(t)|\le p\,(\alpha_{\max}-\alpha_{\min})(1-
 $|D_j(t+1)-D_j(t)|=(1-\rho)|r_j-D_j|\le 1-\rho$, and $D\mapsto D^p$ is $p$-Lipschitz on $[0,1]$ for $p\ge1$.
 \end{proof}
 
-Defaults (fixed in the proposal before any experiment): $\alpha_{\min}=0.01$, $\alpha_{\max}=0.3$, $p=2$, $\rho=0.99$, signal B. \emph{DARL-tuned} ($\alpha_{\max}=0.6$, $p=1$, $\rho=0.9$) is the best of 36 configurations in an ablation on the static benchmark (seeds 0--9) and is used unchanged everywhere else.
+Defaults (fixed in the proposal before any experiment): $\alpha_{\min}=0.01$, $\alpha_{\max}=0.3$, $p=2$, $\rho=0.99$, signal B. \emph{DARL-tuned} ($\alpha_{\max}=0.6$, $p=1$, $\rho=0.9$) is the best of 36 configurations in an ablation on the static benchmark (seeds 0--9) and is used unchanged everywhere else; in the rest of the paper ``DARL'' means DARL-tuned unless stated otherwise.
 
-\paragraph{Inference.} In evaluation mode $D$ is frozen, so each DARL layer is a LeakyReLU with one fixed slope per unit. We fold it into a standard \texttt{nn.PReLU} with frozen weights; the folded network is bitwise identical to the DARL network in evaluation mode (verified by unit tests), and runs in any runtime that supports PReLU.
+\subsection{DARL + L2-Init}\label{sec:method-l2}
+Section~\ref{sec:diag} shows that, once dead units are removed, DARL's remaining plasticity loss follows the growth of its weights. DARL + L2-Init adds the penalty of \citet{kumar2023maintaining} to the training loss,
+\begin{equation}
+\mathcal{L}(\theta)=\mathcal{L}_{\text{task}}(\theta)+c\,\lVert\theta-\theta_0\rVert_2^2, \label{eq:l2init}
+\end{equation}
+where $\theta_0$ are the initial parameters. The two parts address different causes: DARL keeps every unit trainable, and the penalty keeps the weights near their initial scale, where the network remains easy to re-fit. The only new hyperparameter is $c$, selected from $\{10^{-5},10^{-4},10^{-3}\}$ on held-out seeds for each benchmark family (Section~\ref{sec:protocol}); DARL's own hyperparameters are unchanged.
+
+\paragraph{Inference.} In evaluation mode $D$ is frozen, so each DARL layer is a LeakyReLU with one fixed slope per unit. We fold it into a standard \texttt{nn.PReLU} with frozen weights; the folded network is bitwise identical to the DARL network in evaluation mode (verified by unit tests), and runs in any runtime that supports PReLU. The L2-Init penalty affects training only. A deployed model therefore has exactly the cost of a PReLU network.
 
 \subsection{Causal controls}\label{sec:controls}
-All controls share DARL's initial weights, data order and (where relevant) hyperparameters, so paired differences isolate one factor.
+To separate \emph{where} the leak goes from \emph{how much} leak there is, all controls share DARL's initial weights, data order and (where relevant) hyperparameters, so paired differences isolate one factor.
 \begin{itemize}
 \item \textbf{Slope-matched}: LeakyReLU whose per-layer slope is DARL's slope averaged over units and training steps. Same amount of leak, no per-unit placement.
 \item \textbf{Frozen}: DARL's final per-unit slopes $\alpha_j(T)$ applied from step 0. Same placement, no dynamics.
@@ -130,92 +134,68 @@ For the last hidden layer with a linear read-out $f(x)=\sum_j v_j h_j(x)+c$ and 
 Taylor-expand $L$ in the slopes around $\alpha$; the first-order term vanishes because $\E\varepsilon_j=0$ and cross terms vanish because draws are independent across units. $\partial h_j(x)/\partial\alpha_j=n_j(x)$ gives the second form. For a linear read-out and squared loss, $L$ is quadratic in $\alpha$, so higher-order terms are zero and $\partial^2L/\partial h_j(x)\partial h_j(x')=\frac{2}{B}v_j^2\1[x=x']$.
 \end{proof}
 
-The penalty is the noise analogue of dropout's adaptive regulariser \citep{wager2013dropout}. It is proportional to each unit's \emph{negative-branch energy} $\sum_x n_j(x)^2$, weighted by how much the downstream loss depends on the unit, and its gradient with respect to $z_j(x)<0$ is negative: gradient descent on the noisy objective moves negative pre-activations \emph{up}, towards the kink, exactly the pressure that the deterministic trap lacks. A Monte-Carlo check of the exact case is included in the test suite. Three predictions follow and are tested in Section~\ref{sec:mech}: (a) shuffled, random and Noisy-DARL slopes should have fewer dead units than DARL; (b) the effect should require resampling to be fast relative to learning, so shuffling every $k$ steps should lose the benefit as $k$ grows; and (c) in DARL, dead units should carry slope close to $\alpha_{\max}$.
-
-A shuffled slope has a second effect: its mean is the layer's average slope, not the unit's own. For a dead unit under DARL this pulls the expected slope down from $\alpha_{\max}$ towards the layer mean, which weakens the linear pathway further.
+The penalty is the noise analogue of dropout's adaptive regulariser \citep{wager2013dropout}. It is proportional to each unit's \emph{negative-branch energy} $\sum_x n_j(x)^2$, weighted by how much the downstream loss depends on the unit, and its gradient with respect to $z_j(x)<0$ is negative: gradient descent on the noisy objective moves negative pre-activations \emph{up}, towards the kink, exactly the pressure that the deterministic trap lacks. A Monte-Carlo check of the exact case is included in the test suite. Three predictions follow and are tested in Section~\ref{sec:mech}: (a) shuffled, random and Noisy-DARL slopes should have fewer dead units than DARL; (b) the effect should require resampling to be fast relative to learning; and (c) in DARL, dead units should carry slope close to $\alpha_{\max}$.
 
 %=====================================================================
 \section{Experimental protocol}\label{sec:protocol}
 %=====================================================================
 
-\paragraph{Hypotheses (pre-registered in the proposal).} H1: DARL has fewer dead units than ReLU. H2: DARL beats the slope-matched, frozen and shuffled controls on dead units \emph{and} task loss. H3: DARL preserves plasticity in continual learning. H5: with batch normalisation, differences shrink.
+\paragraph{Pre-registration.} The hypotheses of Tiers A--C were fixed in the research proposal. Every later experiment (baselines, Continual ImageNet, high-replay RL, the diagnosis, the fresh-seed evaluations and the industrial benchmark) was specified in a dated pre-registration file, with its success criterion and analysis, before it was run. Results are judged by scripts against these files. Several criteria were \emph{not} met, and we report them.
 
-\paragraph{Statistics.} Arms are paired by seed (identical initial weights and data order). We report means with 10{,}000-sample bootstrap 95\% CIs, two-sided paired Wilcoxon signed-rank tests (exact when no ties; exact McNemar for binary outcomes), Holm correction \citep{holm1979simple} within each setting and metric, and rank-biserial effect sizes. With 10 seeds, the smallest attainable two-sided exact $p$ is $2/2^{10}\approx0.002$, so a Holm-corrected $p$ of $0.002\times m$ for $m$ comparisons means that the arm was better on every seed.
+\paragraph{Seeds.} Arms are paired by seed (identical initial weights, data order and task sequence). Hyperparameters of every method are selected only on held-out seeds (100--102), never on evaluation seeds. The final claims about DARL + L2-Init (Sections~\ref{sec:fix}--\ref{sec:mlpcheck}) use \emph{fresh} seeds 10--23 that no earlier experiment used, with nothing re-tuned between the two batches of seeds (10--15, then 16--23).
 
-\paragraph{Baseline tuning.} Every baseline with a hyperparameter was tuned with the same rule on seeds 100--102, which are never used for evaluation: the setting with the highest mean last-task accuracy, averaged over the two random-label sequences, is selected automatically. Grids (selected value in bold): continual backpropagation replacement rate $\{10^{-4},10^{-3},\mathbf{3\cdot10^{-3}},10^{-2}\}$; ReDo threshold and period $\{0.025,0.1\}\times\{100,625\}$ steps, selecting $(\mathbf{0.1},\mathbf{100})$; Shrink \& Perturb, applied at every task boundary as $W\leftarrow\lambda W+\sigma\,\xi$ with $\xi$ drawn from the He initialisation, $(\lambda,\sigma)\in\{0.4,0.7,0.9\}\times\{0.01,0.1\}$, selecting $(0.7,0.1)$; L2-init coefficient $\{10^{-5},10^{-4},\mathbf{10^{-3}},10^{-2}\}$; CReLU has no hyperparameter. Two selections lay on the edge of their grid, so, before any evaluation result was seen, the grids were extended: ReDo with $(0.1,25)$, $(0.2,25)$, $(0.2,100)$, $(0.3,25)$, $(0.3,100)$, which kept $(0.1,100)$; Shrink \& Perturb with $(0.7,0.3)$, $(0.7,1)$, $(0.5,0.1)$, $(0.5,0.3)$, which selected $(\mathbf{0.7},\mathbf{0.3})$. Both Shrink \& Perturb versions are reported. DARL is \emph{not} tuned on these tasks: DARL-tuned was selected on Tier~A.
+\paragraph{Statistics.} We report means with bootstrap 95\% CIs or standard deviations, two-sided paired Wilcoxon signed-rank tests (one-sided where pre-registered as directional), Holm correction \citep{holm1979simple} within each family of comparisons, and the number of seeds won. With $n$ seeds, the smallest attainable two-sided exact $p$ is $2/2^{n}$, so a Holm-corrected $p$ of $m\cdot2^{1-n}$ for $m$ comparisons means that the arm was better on every seed.
 
-\paragraph{Correctness checks.} All code changes made for the follow-up experiments were checked by re-running stored configurations: the re-runs reproduce the stored final accuracies exactly. One leak was found and fixed during the audit: in Tier~B, ReDo scored units on 500 unlabelled \emph{test} images; it now uses training images, and all affected runs were repeated.
+\paragraph{Baseline tuning.} In continual MLPs (Tier C), every baseline was tuned on seeds 100--102 by mean last-task accuracy over the two random-label sequences (grids in Section~\ref{sec:baselines}); DARL was not tuned on these tasks. On Continual ImageNet, baselines were tuned on seed 100 with the full protocol: ReDo $(\tau,\text{period})\in\{(0.025,1000),(\mathbf{0.1},\mathbf{1000})\}$ steps, continual backpropagation replacement rate $\{10^{-4},\mathbf{10^{-3}}\}$, Shrink \& Perturb $(\lambda,\sigma)\in\{(\mathbf{0.9},\mathbf{0.01}),(0.7,0.1)\}$ at every task boundary, L2-Init $c\in\{\mathbf{10^{-4}},10^{-3}\}$ (selected values in bold). For DARL + L2-Init, $c$ was selected on held-out seeds by the same rule: $10^{-4}$ on Continual ImageNet (seed 100; final accuracy 0.845, \textbf{0.858}, 0.855 for $10^{-5},10^{-4},10^{-3}$), $10^{-4}$ in DQN (seed 100; normalised score 0.83, \textbf{0.95}, 0.80) and $10^{-5}$ for the MLPs (seeds 100--102; 0.81, 0.73, 0.12).
 
-\paragraph{Tier A: static collapse benchmark.} Fully connected networks fitted to $y=|x|$ (with $x\sim U[-\sqrt3,\sqrt3]$) or the two-output target $y=(|x_1+x_2|,\,|x_1-x_2|)$: S1 10 layers $\times$ width 2 (the setting of \citealp{lu2020dying}), S2 20$\times$4, S3 20$\times$4 two-dimensional. 3{,}000 training, 1{,}000 validation and 1{,}000 test points; Adam (lr $10^{-3}$), batch 128, 2{,}000 epochs; 50 seeds per arm. Before any comparison, ReLU must reproduce the collapse rates of \citet{lu2020dying} (He 93.6\%, RAI 40.3\%) within exact 95\% CIs. A unit is dead if $z\le0$ on every test input; a run has collapsed if every output's standard deviation is below 1\% of the target's. The LeakyReLU slope was tuned per setting on validation MSE (seeds 1000--1009). The mechanism study uses fresh seeds 100--149.
+\paragraph{Correctness checks.} Every code change was checked by re-running stored configurations, which reproduce stored results exactly (for example, the diagnosis re-run of a Continual ImageNet seed reproduced its final accuracy to all digits). One leak was found and fixed during an audit: in Tier~B, ReDo had scored units on unlabelled \emph{test} images; it now uses training images, and all affected runs were repeated.
 
-\paragraph{Tier B: CIFAR-10 CNN.} A 13-layer plain convolutional network (channels $32^4$-pool-$64^4$-pool-$128^5$, global average pooling) with and without batch normalisation; SGD with Nesterov momentum 0.9, weight decay $5\cdot10^{-4}$, lr 0.02 with one-epoch warm-up and cosine decay, gradient-norm clipping at 5, batch 128, 20 epochs, crop and flip augmentation. Dead channel: pre-activation $\le0$ at every position of 2{,}000 test images. 10 seeds for ReLU, LeakyReLU, PReLU, ReDo and both DARL variants (plain), 5 for the other plain arms and the main BN arms, 2 for the remaining BN arms.
+\paragraph{Tier A: static collapse benchmark.} Fully connected networks fitted to $y=|x|$ or $y=(|x_1+x_2|,\,|x_1-x_2|)$: S1 10 layers $\times$ width 2 (the setting of \citealp{lu2020dying}), S2 20$\times$4, S3 20$\times$4 two-dimensional; Adam (lr $10^{-3}$), batch 128, 2{,}000 epochs, 50 seeds per arm. Before any comparison, ReLU must reproduce the collapse rates of \citet{lu2020dying} within exact 95\% CIs. A unit is dead if $z\le0$ on every test input; a run has collapsed if every output's standard deviation is below 1\% of the target's.
 
-\paragraph{Tier C: loss of plasticity.} A 4-hidden-layer MLP of width 256 (and 1024 in Section~\ref{sec:baselines}) trained with Adam (lr $10^{-3}$) on a task sequence without any reset between tasks; 10 seeds; the task sequence depends only on the seed, so all arms see the same tasks. CReLU keeps the number of units, so its next layer has twice as many inputs (600k vs.\ 401k parameters on MNIST); a parameter-matched version is also reported.
-\begin{itemize}
-\item \emph{Permuted MNIST}: 100 tasks, a fresh pixel permutation of a fixed 10{,}000-image subset, one pass, batch 16; score: test accuracy under that permutation.
-\item \emph{Random-label MNIST}: 30 tasks, 1{,}200 images with fresh random labels, 20 epochs, batch 32; score: final training accuracy (ability to fit).
-\item \emph{Random-label MNIST, hard}: 50 tasks, 4{,}000 images, 10 epochs; no arm reaches the ceiling.
-\item \emph{CIFAR-10 random labels} (30 tasks, 4{,}000 images, 10 epochs) and \emph{CIFAR-10 label permutation} (30 tasks, 10{,}000 images with the class-to-label map reshuffled each task, 5 epochs; score: test accuracy).
-\end{itemize}
-ReDo resets units with normalised dormancy $\le0.025$ periodically (every 1{,}000 steps in Tier A, every task or half task in Tier C, every 3 epochs in Tier B), re-initialising incoming weights, zeroing outgoing weights and clearing optimiser state.
+\paragraph{Tier B: CIFAR-10 CNN.} A 13-layer plain convolutional network with and without batch normalisation, SGD with Nesterov momentum, 20 epochs, standard augmentation; 5--10 seeds per arm.
+
+\paragraph{Tier C: continual MLPs.} A 4-hidden-layer MLP of width 256 or 1024 without normalisation, trained with Adam (lr $10^{-3}$) on a task sequence without any reset: random-label MNIST (hard: 50 tasks of 4{,}000 images with fresh random labels, 10 epochs each), random-label CIFAR-10 (30 tasks, 4{,}000 images), permuted MNIST and CIFAR-10 label permutation. Score: accuracy on the last tasks (training accuracy for random labels, which measures the ability to fit; test accuracy otherwise); 10 seeds.
+
+\paragraph{Continual ImageNet.} The protocol of \citet{dohare2024loss}: ImageNet downsampled to $32\times32$, 1{,}000 classes with 600 training and 100 test images each; each task is a binary classification between two classes drawn from a seed-dependent permutation (400 tasks); the network (three convolutional layers with 32, 64 and 128 channels and max-pooling, then fully connected layers of 128 and 128 units) is never reset except for its 2-unit output head. Each task is trained for 50 epochs with Adam (lr $10^{-3}$; chosen over SGD by a pre-registered pilot on held-out seeds because it produces stronger plasticity loss), batch 100. Score: test accuracy after each task; ``final accuracy'' is the mean over the last 10\% of tasks and ``drop'' is the best 40-task average minus the final one.
+
+\paragraph{High-replay DQN.} DQN \citep{mnih2015human} on MinAtar \citep{young2019minatar} (Breakout and Space Invaders; a convolutional layer of 16 channels and a 128-unit layer; Adam lr $10^{-4}$, batch 32, replay buffer $10^5$, target update every 1{,}000 updates, $\epsilon$ from 1 to 0.1 over the first $10^5$ steps), 250k environment steps, with 4 (default) or 16 gradient updates per environment step. Score: mean return of episodes finished in the last 10\% of steps, normalised per game by the mean of ReLU at replay ratio 4 on the same seeds, then averaged over the two games. ReDo uses the settings of \citet{sokar2023dormant} ($\tau=0.025$, every 1{,}000 updates).
+
+\paragraph{Industrial benchmark: continual inspection on MVTec AD.} \pending{Step 4, running; pre-registered in the file PREREG\_STEP4 of the repository.} MVTec AD \citep{bergmann2019mvtec} contains 5{,}354 images of 15 industrial products (bottles, cables, capsules, carpets, metal nuts, pills, screws, transistors, \ldots) with 73 types of real manufacturing defects. We model a production line that keeps switching products: 300 tasks visit the 15 products in a new random order in each of 20 cycles, and each task is the inspection decision for the current product (good vs.\ defective, balanced). Test images (30\% of each product's defective images and as many good ones) are fixed per seed and never trained on; each visit trains on the remaining defective images and a freshly drawn batch of good images. The network is the Continual ImageNet CNN at $64\times64$ resolution, and every method keeps its Continual ImageNet settings unchanged, as a deployed system would.
 
 %=====================================================================
 \section{Results}
 %=====================================================================
 
-\subsection{Tier A: DARL prevents collapse, but random placement leaves fewer dead units}
+\subsection{DARL removes the dead-unit cause}\label{sec:tiera}
 
-The replication gate passed: ReLU-He collapsed in 48/50 runs (96\%, CI [86\%, 99.5\%]; Lu et al.\ 93.6\%) and ReLU-RAI in 19/50 (38\%, CI [25\%, 53\%]; Lu et al.\ 40.3\%).
+\paragraph{Static collapse (Tier A).} The replication gate passed: ReLU-He collapsed in 48/50 runs (96\%, CI [86\%, 99.5\%]; \citealp{lu2020dying}: 93.6\%) and ReLU-RAI in 19/50 (38\%; 40.3\%).
 
 \input{tables/tier_a_main.tex}
 
-\textbf{H1 is supported in all three settings}: DARL-B reduces the dead-unit fraction from 0.68, 0.57 and 0.56 (ReLU-He, settings S1--S3) to 0.15, 0.19 and 0.17, and collapse from 96, 78 and 74\% to 0\% (Table~\ref{tab:tierA}). \textbf{H2 is not supported}: DARL beats the slope-matched control on both metrics only in S1, and the shuffled control has significantly \emph{fewer} dead units than DARL in every setting (0.056/0.031/0.007; $p<0.001$) with no significant difference in test MSE. Several baselines leave fewer dead units than DARL, notably ReDo and RReLU, though ReDo's periodic resets cost accuracy in S1 (66\% success). Proposition~\ref{prop:smooth} held in every run (largest observed per-step change $5.77\times10^{-3}$ against the bound $5.80\times10^{-3}$).
+DARL reduces the dead-unit fraction from 0.68, 0.57 and 0.56 (ReLU-He, settings S1--S3) to 0.15, 0.19 and 0.17, and collapse from 96, 78 and 74\% to 0\% (Table~\ref{tab:tierA}). The shuffled control, however, has significantly \emph{fewer} dead units than DARL in every setting (0.056/0.031/0.007; $p<0.001$) with no significant difference in test MSE, so the pre-registered hypothesis that targeted placement beats all controls on both metrics is not supported in static training. Proposition~\ref{prop:smooth} held in every run.
 
-\subsection{Mechanism: the leaky-linear trap}\label{sec:mech}
+\subsection{Mechanism of the static result: the leaky-linear trap}\label{sec:mech}
 \input{tables/mechanism.tex}
 
-Why does shuffling beat targeting in Tier A? Table~\ref{tab:mech} repeats Tier A on 50 fresh seeds with controls that separate \emph{where} the leak goes from \emph{how much it varies}.
+Table~\ref{tab:mech} repeats Tier A on 50 fresh seeds with controls that separate \emph{where} the leak goes from \emph{how much it varies}. \textbf{DARL targets as designed}: at the end of training the mean slope on dead units is 0.29--0.30 (near $\alpha_{\max}$), against 0.012--0.015 on live units, so dead units sit in the leaky, linear branch: the leaky-linear trap. \textbf{Variation over time releases the trap}: slopes drawn at random once per unit leave as many dead units as DARL (0.193 vs.\ 0.188 in S2, $p=0.79$), while the same distribution redrawn every step leaves ten times fewer (0.020, $p<0.001$), as does DARL with zero-mean slope noise (0.030), as Proposition~\ref{prop:noise} predicts. \textbf{Slow reshuffling removes the benefit}: reshuffling every $k$ steps raises the dead fraction monotonically with $k$ (S2: 0.024, 0.093, 0.144, 0.252 for $k=1,10,100,1000$). Noisy-DARL keeps the targeting and removes the trap (S2: 100\% success, 0.030 dead units).
 
-\textbf{DARL targets as designed.} At the end of training the mean slope on dead units is 0.29--0.30 (near $\alpha_{\max}$), against 0.012--0.015 on live units. Dead units under DARL are therefore not inert: they sit in the leaky, linear branch and stay there. This is the leaky-linear trap.
-
-\textbf{Variation over time, not spread across units, releases the trap.} Slopes drawn at random once per unit and then fixed (mean 0.155) leave as many dead units as DARL (0.193 vs.\ 0.188 in S2, $p=0.79$). The same distribution redrawn every step leaves ten times fewer (0.020, $p<0.001$), and so does DARL with zero-mean slope noise (0.030 at $\sigma=0.05$, 0.029 at $\sigma=0.1$), which keeps the targeting intact. This is the prediction of Proposition~\ref{prop:noise}: only time-varying slopes create the implicit penalty on the negative branch.
-
-\textbf{Slow reshuffling removes the benefit and then harms.} Reshuffling DARL's slopes across units every $k$ steps raises the dead fraction monotonically with $k$ (S2: 0.024, 0.093, 0.144, 0.252 for $k=1,10,100,1000$) and lowers the success rate (98\%, 50\%, 36\%, 2\%). At $k=1000$ slopes vary slowly but are given to the wrong units for long periods, and the result is worse than both DARL and fixed random slopes. Inverse placement likewise leaves more dead units than DARL in S1 and S2 (0.248 vs.\ 0.188, $p=0.002$).
-
-\textbf{Practical consequence.} Noisy-DARL keeps the targeting and removes the trap: in S2 it reaches 100\% success with 0.030 dead units, and in S3 it improves the median test MSE of DARL from $3.3\times10^{-2}$ to $1.5\times10^{-3}$ ($p<0.001$). Its noise level was fixed in advance at 0.05 and tested out of sample in Tiers B and C.
-
-\subsection{Tier C: targeted placement preserves plasticity}\label{sec:tierc}
+\subsection{In continual learning, the leak must go to the dying units}\label{sec:tierc}
 
 \input{tables/tier_c.tex}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig_randlabel_hard.png}
-\caption{Hard random-label MNIST (50 tasks, mean $\pm$ s.e.\ over 10 seeds). Left: accuracy reached on each new task. Right: fraction of dead units at the end of each task. ReLU and inverse placement lose plasticity as dead units accumulate; tuned DARL keeps fitting new tasks at a constant level.}
+\caption{Hard random-label MNIST (50 tasks, mean $\pm$ s.e.\ over 10 seeds). Left: accuracy reached on each new task. Right: fraction of dead units at the end of each task. ReLU and inverse placement lose plasticity as dead units accumulate; DARL keeps fitting new tasks at a constant level.}
 \label{fig:hard}
 \end{figure}
 
-Plasticity results are in Table~\ref{tab:tierC} and Figure~\ref{fig:hard}. On sequential random labels, ReLU and GELU lose almost all plasticity (final-task accuracy 14\% and 15\%) while their dead-unit fraction rises above 50\%. \textbf{Placement matters causally}: inverse placement, which gives the same slopes to healthy instead of dying units, retains only 48\% against DARL's 99.3\% ($p<0.05$ after Holm correction). On the hard sequence, tuned DARL retains 61.1\% after 50 tasks and is significantly better than every activation and control in Table~\ref{tab:tierC}, including the same slopes shuffled across units (55.1\%), a fixed slope of 0.3 (49.3\%), RReLU (45.1\%), PReLU (38.3\%), ReDo (32.3\%) and ReLU (11.3\%). Noisy-DARL-tuned is statistically indistinguishable from tuned DARL (60.5\%). On permuted MNIST all leaky methods are within one point of each other; ReDo is best (92.9\%). Permuted MNIST with Adam produces many dead ReLU units (60\%) but little loss of accuracy at this width, so it is a weak plasticity benchmark.
+On sequential random labels, ReLU and GELU lose almost all plasticity (final-task accuracy 14\% and 15\%) while their dead-unit fraction rises above 50\% (Table~\ref{tab:tierC}, Figure~\ref{fig:hard}). \textbf{Placement matters causally}: inverse placement, which gives the same slopes to healthy instead of dying units, retains only 48\% against DARL's 99.3\% on random-label MNIST ($p<0.05$ after Holm correction). On the hard sequence, DARL retains 61.1\% after 50 tasks and is significantly better than every activation and control, including the same slopes shuffled across units (55.1\%), a fixed slope of 0.3 (49.3\%), RReLU (45.1\%), PReLU (38.3\%) and ReLU (11.3\%). The result replicates on random-label CIFAR-10 (DARL 77.3\%; shuffled 71.2\%, fixed slope 0.3 65.8\%, inverse 32.6\%, ReLU 10.8\%). CIFAR-10 label permutation causes no loss of plasticity for any method (all arms between 41\% and 43\% from the first task to the last), a negative control showing that the differences above come from plasticity loss and not from a general accuracy advantage.
 
-Dead units do not explain everything. Default DARL keeps dead units near zero on the hard sequence yet still loses plasticity (from 0.60 to 0.40), while tuned DARL does not. The larger $\alpha_{\max}$ of tuned DARL therefore protects against a second, non-dead form of plasticity loss that a slope of 0.3 does not prevent; Section~\ref{sec:second} searches for its signature. Table~\ref{tab:tierC} contains activation functions and controls only; Section~\ref{sec:baselines} adds tuned plasticity methods, some of which beat DARL on this sequence.
-
-\textbf{The result replicates on CIFAR-10.} On sequential random-label CIFAR-10 (Table~\ref{tab:tierC}, Figure~\ref{fig:cifar}), tuned DARL retains 77.3\% on the last tasks and is significantly better than every activation and control in Table~\ref{tab:tierC}: Noisy-DARL 72.8\%, shuffled slopes 71.2\%, a fixed slope of 0.3 65.8\%, RReLU 64.8\%, default DARL 54.0\%, inverse placement 32.6\%, PReLU 27.2\%, ReDo 16.7\% and ReLU 10.8\%. The ordering of targeted, shuffled and inverse placement matches MNIST. CIFAR-10 label permutation, in contrast, causes no loss of plasticity for any method: all arms stay between 41\% and 43\% from the first task to the last. We report it as a negative control: it shows that the differences above come from plasticity loss and not from a general accuracy advantage.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{figures/fig_cifar_randlabel.png}
-\caption{Sequential random-label CIFAR-10 (30 tasks, mean $\pm$ s.e.\ over 10 seeds). Left: training accuracy reached on each new task. Right: dead-unit fraction at the end of each task.}
-\label{fig:cifar}
-\end{figure}
-
-\subsection{Tuned plasticity baselines and width}\label{sec:baselines}
+\subsection{Robustness against tuned plasticity baselines}\label{sec:baselines}
 \input{tables/baselines.tex}
 
-Table~\ref{tab:tierC} compares activation functions. Table~\ref{tab:baselines} adds the methods designed against plasticity loss, each tuned on held-out seeds (Section~\ref{sec:protocol}), on the two random-label sequences on which the activations differ most.
-
-\textbf{Width 256: DARL wins on CIFAR-10, not on MNIST.} On random-label CIFAR-10, DARL-tuned (77.3\%) is significantly better than every tuned baseline; the closest are Shrink \& Perturb with the extended grid (63.0\%) and CReLU (57.6\%), and continual backpropagation and L2-init do not prevent the collapse (11\%). On hard random-label MNIST the ranking changes: CReLU fits almost every task (99.9\%), and tuned ReDo (71.0\%) and Shrink \& Perturb (64.0\%) are significantly better than DARL (61.1\%), while continual backpropagation ties it (61.8\%). The pre-registered criterion, DARL better than every baseline on both sequences, is therefore \emph{not met}. CReLU's advantage on MNIST is not a parameter-count effect: parameter-matched CReLU (width 200, 402k parameters) still reaches 99.6\% (exploratory). It is already ahead on the first tasks (80\% vs.\ 61\%), so on this sequence it fits random labels better from the start. Adding ReDo to DARL (with the tuned schedule) changes nothing (61.0\% and 77.1\%; exploratory).
-
-\textbf{Width 1024: DARL improves, transferred baselines do not.} We repeated the comparison with four hidden layers of 1024 units, transferring every method's hyperparameters unchanged. ReLU still collapses (11\%), so the wider network does not remove plasticity loss by itself. DARL-tuned improves on MNIST (61.1\%$\to$88.6\%) and stays high on CIFAR-10 (74.5\%). On CIFAR-10 every baseline loses ground; the best of them, CReLU, falls to 34.7\%. On MNIST some baselines gain from the width (Shrink \& Perturb 64.0\%$\to$72.9\%, LeakyReLU 0.3 49.3\%$\to$63.5\%, default ReDo 32.3\%$\to$58.6\%), but the two strongest at width 256 drop: CReLU to 76.0\% and tuned ReDo to 10.8\%. DARL-tuned is better than all nine competitors on both sequences and on every one of the 10 seeds (Holm-corrected $p=0.018$, the smallest attainable), so this pre-registered criterion is met. Because the baselines' hyperparameters were tuned at width 256, part of their decline may reflect stale tuning; Table~\ref{tab:baselines} therefore also reports every baseline re-tuned at width 1024 on the held-out seeds (pre-registered as B4, with DARL left unchanged). Re-tuning helps: ReDo selects a sparser schedule ($\tau=0.2$, every 625 steps) and rises to 74.6\% on MNIST, and Shrink \& Perturb selects a stronger perturbation ($\lambda=0.7$, $\sigma=1.0$) and reaches 90.7\% on MNIST, above DARL-tuned on all 10 seeds ($+2.1$ points, Holm $p=0.008$). On CIFAR-10, however, no re-tuned baseline exceeds 25.3\% (ReDo); Shrink \& Perturb, L2-init and continual backpropagation stay at chance (10.7--10.8\%), against 74.5\% for DARL-tuned ($p=0.008$ for each). The pre-registered B4 criterion is therefore not met: we withdraw the claim that DARL beats every baseline at width 1024, since Shrink \& Perturb is better on MNIST. What survives is a weaker but robust statement: re-tuned at the new width, each baseline is still at least 49 points worse than DARL-tuned on one of the two sequences, whereas DARL is never tuned on either. Both re-selected settings lie on the edge of their grids, so even better values may exist outside them.
+Table~\ref{tab:baselines} adds methods designed against plasticity loss, each tuned on held-out seeds (continual backpropagation, ReDo, Shrink \& Perturb, L2-Init, CReLU). \textbf{At width 256}, DARL (77.3\%) is significantly better than every tuned baseline on random-label CIFAR-10 (the closest: Shrink \& Perturb 63.0\%, CReLU 57.6\%), but not on hard random-label MNIST, where CReLU (99.9\%), tuned ReDo (71.0\%) and Shrink \& Perturb (64.0\%) beat it (61.1\%). \textbf{At width 1024}, with every method's settings transferred unchanged, DARL improves on MNIST (88.6\%) and stays high on CIFAR-10 (74.5\%), while the strongest baselines at width 256 degrade (CReLU to 76.0\% and 34.7\%, tuned ReDo to 10.8\% and 13.8\%): DARL is better than all nine competitors on both sequences and every seed (Holm $p=0.018$, the smallest attainable). Re-tuning every baseline at width 1024 helps some of them: Shrink \& Perturb reaches 90.7\% on MNIST, above DARL on all 10 seeds ($p=0.008$), but no re-tuned baseline exceeds 25.3\% on CIFAR-10. DARL is therefore the only method that is strong on both sequences at both widths, and it is never re-tuned (Figure~\ref{fig:width}).
 
 \begin{figure}[t]
 \centering
@@ -224,42 +204,173 @@ Table~\ref{tab:tierC} compares activation functions. Table~\ref{tab:baselines} a
 \label{fig:width}
 \end{figure}
 
-\subsection{Tier B: CIFAR-10 CNNs}
+\subsection{Continual ImageNet: dead units are only half the story}\label{sec:cimg}
+
+\begin{table}[t]\centering\small
+\begin{tabular}{lccc}
+\toprule
+Method (seeds 0--5) & Final accuracy & Drop from best & Dead units \\
+\midrule
+ReLU & 0.500 & 0.342 & 76.7\% \\
+DARL & 0.792 & 0.083 & 0.1\% \\
+LeakyReLU 0.3 & 0.852 & -- & -- \\
+Shrink \& Perturb (tuned) & 0.851 & -- & 40.9\% \\
+Continual backprop.\ (tuned) & 0.854 & -- & -- \\
+L2-Init (tuned) & 0.858 & -- & -- \\
+ReDo (tuned) & 0.862 & -- & -- \\
+\bottomrule
+\end{tabular}
+\caption{Continual ImageNet, first evaluation (seeds 0--5, pre-registered as S1). DARL removes dead units and beats ReLU on every seed, but loses accuracy over time and ends behind every tuned baseline.}\label{tab:cimg1}
+\end{table}
+
+On Continual ImageNet, ReLU falls to chance (50.0\%) as 77\% of its units die (Table~\ref{tab:cimg1}). DARL keeps 99.9\% of its units alive and beats ReLU on all 6 seeds (+29 points, $p=0.016$), so the pre-registered criterion against ReLU is met. But DARL still loses 8 points from its best level, and every tuned baseline, including a plain LeakyReLU with slope 0.3, ends 6--7 points above it (0/6 seeds won). A method with no dead units can therefore still lose plasticity: on this benchmark, dead units are only half the story.
+
+\subsection{Diagnosis: the second cause is weight growth}\label{sec:diag}
+
+\begin{table}[t]\centering\small
+\begin{tabularx}{\linewidth}{lXcc}
+\toprule
+Mechanism & Pre-registered criterion & $\rho$ with accuracy & Result \\
+\midrule
+M1 weight growth & DARL's parameter norm grows more than every plastic method, and $\rho\le-0.5$ & $-0.85$ & \textbf{met} \\
+M2 feature-rank collapse & DARL's srank falls more than every plastic method, and $\rho\ge0.5$ & $-0.21$ & not met \\
+M3 slope saturation & ${\ge}5\%$ of units with slope $>0.3$ late, rising, and $\rho\le-0.5$ & $+0.62$ & not met \\
+M4 gradient attenuation & DARL's gradient norm falls more than every plastic method, and $\rho\ge0.5$ & $-0.40$ & not met \\
+\bottomrule
+\end{tabularx}
+\caption{Pre-registered diagnosis of DARL's residual plasticity loss on Continual ImageNet (seeds 0--1, measured every 10 tasks; $\rho$: Spearman correlation of the measure with the 40-task moving accuracy). The rule fixed before the runs maps M1 to the remedy DARL + L2-Init.}\label{tab:diag}
+\end{table}
+
+To find what DARL leaves unaddressed, we re-ran Continual ImageNet for all seven methods with internal measurements every 10 tasks: parameter and layer weight norms, gradient norms, effective rank of the features \citep{kumar2021implicit}, and DARL's slope statistics. Four candidate mechanisms and a rule mapping each to one remedy were fixed in advance (Table~\ref{tab:diag}). \textbf{Only weight growth met its criterion}: DARL's parameter norm grows from 49.7 to 144 between the early (tasks 10--50) and late (tasks 360--400) phases, a factor of 2.9, more than any other method (LeakyReLU 2.2, ReLU 1.6, ReDo 1.14, continual backpropagation 1.07, L2-Init 1.01, Shrink \& Perturb 0.91), and its growth tracks the accuracy loss ($\rho=-0.85$). DARL's feature rank does not fall (srank/width 0.85 $\to$ 0.87), at most 0.8\% of the units of any layer carry a slope above 0.3 late in training, and its gradients do not shrink. The methods that beat DARL are exactly those that keep the weights from growing, by resetting (ReDo, continual backpropagation), shrinking (Shrink \& Perturb) or penalising (L2-Init) them. The rule therefore selected DARL + L2-Init. The diagnosis also re-ran seed~0 of the first evaluation and reproduced its final accuracy exactly.
+
+\subsection{DARL + L2-Init on fresh seeds}\label{sec:fix}
+
+\begin{table}[t]\centering\small
+\begin{tabular}{lccccc}
+\toprule
+& & & \multicolumn{3}{c}{DARL + L2-Init vs.\ this method} \\
+\cmidrule(lr){4-6}
+Method (seeds 10--23) & Final accuracy & Drop & Difference & Seeds won & Holm $p$ \\
+\midrule
+\textbf{DARL + L2-Init} & \textbf{0.877} $\pm$ 0.007 & 0.017 & -- & -- & -- \\
+ReDo (tuned) & 0.867 $\pm$ 0.008 & 0.018 & $+0.010$ & 14/14 & $<0.001$ \\
+L2-Init (tuned) & 0.862 $\pm$ 0.010 & 0.020 & $+0.015$ & 14/14 & $<0.001$ \\
+Continual backprop.\ (tuned) & 0.861 $\pm$ 0.009 & 0.017 & $+0.016$ & 14/14 & $<0.001$ \\
+Shrink \& Perturb (tuned) & 0.860 $\pm$ 0.009 & 0.017 & $+0.017$ & 14/14 & $<0.001$ \\
+LeakyReLU 0.3 & 0.856 $\pm$ 0.008 & 0.031 & $+0.021$ & 14/14 & $<0.001$ \\
+DARL & 0.799 $\pm$ 0.009 & 0.070 & $+0.079$ & 14/14 & $<0.001^{\dagger}$ \\
+ReLU & 0.514 $\pm$ 0.038 & 0.306 & $+0.364$ & 14/14 & $<0.001$ \\
+\bottomrule
+\end{tabular}
+\caption{Continual ImageNet on fresh seeds 10--23 (mean $\pm$ s.d.; drop values from seeds 10--15). Nothing was re-tuned between the first six and the last eight seeds. Holm correction over the six competitors; $^{\dagger}$one-sided, as pre-registered.}\label{tab:fix}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_two_causes.png}
+\caption{(a) Continual ImageNet test accuracy (40-task moving average, mean $\pm$ s.e.\ over 14 fresh seeds). DARL keeps its units alive but drifts down; DARL + L2-Init stays at the top throughout. (b) Parameter norm (mean and range over seeds with diagnostics): DARL's weights grow threefold, DARL + L2-Init's stay flat.}
+\label{fig:twocauses}
+\end{figure}
+
+DARL + L2-Init was evaluated in two pre-registered batches of fresh seeds: 10--15 (step~2) and, to obtain enough power for the Holm-corrected comparison against six methods, 16--23 (step~3), with nothing changed in between (Table~\ref{tab:fix}, Figure~\ref{fig:twocauses}).
+
+\begin{itemize}
+\item \textbf{It removes DARL's residual loss.} Final accuracy rises from 0.799 to 0.877 (+7.9 points, 14/14 seeds, one-sided $p=6\times10^{-5}$) and the drop from its best level falls from 0.070 to 0.017.
+\item \textbf{It works for the predicted reason.} Its parameter norm grows by a factor of 1.00 against 2.97 for DARL, lower on every seed (14/14).
+\item \textbf{It is the best method on the benchmark.} It beats every tuned competitor on every one of the 14 seeds (Holm $p\le0.001$ for all six). The margin over the strongest competitor, ReDo, is 1.0 point; over plain L2-Init, the same penalty without DARL, it is 1.5 points, so the combination is better than either part.
+\item \textbf{It replicates.} On seeds 16--23 alone, every comparison has the same sign as on seeds 10--15, and DARL + L2-Init wins 8/8 seeds against every method (Holm $p=0.047$, the smallest attainable with 8 seeds and six comparisons).
+\end{itemize}
+\pending{Step 4 (N1): ReDo + L2-Init and LeakyReLU 0.3 + L2-Init on the same 14 seeds, to test whether DARL matters within the combination.}
+
+\subsection{Reinforcement learning at a high replay ratio}\label{sec:rl}
+
+\begin{table}[t]\centering\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{Seeds 0--5 (first evaluation)} & \multicolumn{2}{c}{Fresh seeds 10--23} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Method & Score & Dead units & Score & vs.\ DARL + L2-Init \\
+\midrule
+ReLU, replay ratio 4 (reference) & 1.000 & 18.2\% & 1.000 & -- \\
+\midrule
+ReLU, replay ratio 16 & 0.716 & -- & 0.755 $\pm$ 0.041 & 14/14 \\
+DARL, replay ratio 16 & 0.783 $\pm$ 0.027 & 1.7\%$^{*}$ & 0.833 $\pm$ 0.040 & 14/14, $p<0.001$ \\
+ReDo, replay ratio 16 & 0.799 & -- & 0.843 $\pm$ 0.053 & 14/14, $p<0.001$ \\
+\textbf{DARL + L2-Init}, replay ratio 16 & -- & -- & \textbf{0.992} $\pm$ 0.045 & -- \\
+\bottomrule
+\end{tabular}
+\caption{DQN on MinAtar (Breakout and Space Invaders), normalised final return (mean $\pm$ s.d.). ``vs.\ DARL + L2-Init'': seeds on which DARL + L2-Init scored higher, and Holm-corrected two-sided $p$. $^{*}$At replay ratio 4.}\label{tab:rl}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\linewidth]{figures/fig_rl_final.png}
+\caption{DQN at replay ratio 16 on MinAtar: normalised final return per seed (dots) and mean (bars), 14 fresh seeds. The dashed line is ReLU at the default replay ratio 4.}
+\label{fig:rl}
+\end{figure}
+
+At the default replay ratio, ReLU DQN shows no plasticity loss in our settings, even when one network plays five games in sequence twice (a pre-registered protocol whose criterion for plasticity loss was not met; Section~\ref{sec:limits}). Raising the replay ratio from 4 to 16 does produce it: ReLU loses 25--28\% of its score (Table~\ref{tab:rl}). In the first evaluation (seeds 0--5), DARL recovers part of the loss (0.783 against 0.716 for ReLU, better on every seed) and ties ReDo (0.799). On 14 fresh seeds, \textbf{DARL + L2-Init recovers almost all of it}: 0.992 of the replay-ratio-4 score, against 0.843 for ReDo and 0.833 for DARL, better than both on every seed (Holm $p<0.001$; Figure~\ref{fig:rl}), and well above the pre-registered half-recovery bar (0.877). On seeds 16--23 alone it reaches 1.000 and again wins 8/8 against both. \pending{Step 4 (G1): Asterix, Freeway and Seaquest, 10 seeds.} For learning-based control, where interaction is expensive and data must be reused many times, this is the regime that matters.
+
+\subsection{Continual MLPs: the added penalty is not free everywhere}\label{sec:mlpcheck}
+We also re-evaluated the width-1024 MLP sequences on fresh seeds 10--19 (Table~\ref{tab:mlp}). On random-label CIFAR-10, DARL + L2-Init equals DARL (74.0\% vs.\ 73.7\%) and remains far above every tuned competitor (at most 24.7\%). On hard random-label MNIST it is 1.2 points below DARL (87.2\% vs.\ 88.4\%; 3/10 seeds won), which fails our pre-registered requirement that the fix must not cost more than 1 point anywhere, and re-tuned Shrink \& Perturb remains the best method on this sequence (91.2\%). On these short sequences of small networks, weight growth is not what limits DARL, so the penalty brings no gain.
+
+\begin{table}[t]\centering\small
+\begin{tabular}{lcc}
+\toprule
+Method (width 1024, seeds 10--19) & Hard random-label MNIST & Random-label CIFAR-10 \\
+\midrule
+DARL + L2-Init & 0.872 & \textbf{0.740} \\
+DARL & 0.884 & 0.737 \\
+Shrink \& Perturb (re-tuned) & \textbf{0.912} & 0.109 \\
+ReDo (re-tuned) & 0.734 & 0.247 \\
+L2-Init (re-tuned) & 0.469 & 0.108 \\
+Continual backprop.\ (re-tuned) & 0.181 & 0.108 \\
+ReLU & 0.108 & 0.108 \\
+\bottomrule
+\end{tabular}
+\caption{Continual MLPs on fresh seeds (last-task accuracy, mean over 10 seeds).}\label{tab:mlp}
+\end{table}
+
+\subsection{Industrial benchmark: continual visual inspection}\label{sec:mvtec}
+\pending{Step 4 (I1), running: results of the 8 methods on continual MVTec AD inspection, 10 seeds, with every method's Continual ImageNet settings transferred unchanged. Pre-registered gate: ReLU must lose at least 5 points between the first and last 10\% of tasks; criterion R1: DARL + L2-Init better than each of the 7 other methods after Holm correction.}
+
+\subsection{CIFAR-10 CNNs}
 \input{tables/tier_b.tex}
+In 13-layer CIFAR-10 CNNs no arm has dead channels at the end of training, with or without batch normalisation (Table~\ref{tab:tierB}), and DARL does not differ from ReLU ($+0.1$ points, Holm $p=0.63$). When no unit is dying, $D_j$ stays near zero and DARL reduces to LeakyReLU with slope $\alpha_{\min}$; it neither helps nor harms.
 
-In 13-layer CIFAR-10 CNNs no arm has dead channels at the end of training, with or without batch normalisation (Table~\ref{tab:tierB}). Without normalisation, PReLU and RReLU reach 88.0\% and GELU 87.6\%, while ReLU, LeakyReLU, ReDo and all DARL variants lie at 86.0--86.1\%; with batch normalisation all arms lie within 88.7--89.1\%. With 10 seeds, DARL and DARL-tuned do not differ from ReLU ($+0.1$ points, Holm $p=0.63$); PReLU is better than ReLU on all 10 seeds ($+2.0$ points), which after Holm correction over nine comparisons gives $p=0.053$. In the earliest version of this tier, a few PReLU and DARL runs diverged; with the final code (identical configuration) no run diverged. When no unit is dying, $D_j$ stays near zero and DARL reduces to LeakyReLU with slope $\alpha_{\min}$; accordingly it neither helps nor harms here. H5 is supported only in a weak sense: differences are small under batch normalisation, but they are already small without it, because this CNN does not suffer from dying units in the first place.
+\subsection{Where the method does not help}\label{sec:limits}
 
+\textbf{LayerNorm.} With LayerNorm before every rectifier, plasticity loss is milder and resets work better: on hard MNIST and CIFAR-10 random labels, ReLU reaches 14.5\% and 44.2\%, DARL 34.2\% and 51.7\%, and ReDo 41.4\% and 71.4\%. A DARL variant with ReDo's dormancy signal does not close the gap (32.8\% and 52.1\%; Holm $p=0.006$ against ReDo). Under LayerNorm, units rarely die, and the benefit of resets comes from re-initialising weights rather than from reviving silent units, which fits the weight-growth account of Section~\ref{sec:diag}.
 
-\subsection{Where DARL does not help}\label{sec:limits}
+\textbf{Reinforcement learning at the default replay ratio.} DQN on five MinAtar games at replay ratio 4 shows no consistent difference between methods, also in a pre-registered game-switching protocol whose criterion for plasticity loss was not met. Without plasticity loss, there is nothing for DARL to fix.
 
-\textbf{LayerNorm.} With LayerNorm before every rectifier (pre-registered as WP1), plasticity loss is much milder and the ranking changes: on hard MNIST and CIFAR-10 random labels, ReLU reaches 14.5\% and 44.2\%, DARL-tuned 34.2\% and 51.7\%, and ReDo 41.4\% and 71.4\%. We had predicted that units under LayerNorm become dormant rather than strictly dead, which signal B does not see. Replacing it by the dormancy signal S (threshold 0.025, as in ReDo) does not help (32.8\% and 52.1\%; significantly worse than ReDo on both, Holm $p=0.006$), and adding ReDo resets to DARL does not either (33.3\% and 53.1\%). Under LayerNorm, DARL leaves almost no dead or dormant units (about 2\% or fewer) and still loses plasticity, whereas ReDo keeps up to 37\% dead units and loses least. In this regime, the benefit of resets therefore comes from re-initialising weights, not from reviving silent units.
+\textbf{Transformers.} In a 4-layer character-level GPT on Tiny Shakespeare, no units die and validation losses are equivalent (ReLU 1.463, GELU 1.464, DARL 1.461).
 
-\textbf{Reinforcement learning.} DQN on five MinAtar games \citep{young2019minatar} (250k steps, 5 seeds) shows no consistent difference between methods: ReLU has many dead units in Freeway (41\%) and Breakout (30\%) yet reaches the same return as the others. Because plasticity loss in RL is reported mainly under non-stationarity and high replay ratios \citep{nikishin2022primacy,abbas2023loss}, we pre-registered a harder protocol (WP3): one network plays the five games in sequence twice (60k steps per game, replay ratio 4, no reset). Its criterion for plasticity loss, ReLU's normalised second-cycle score at least 10\% below the first and lower on at least three games, was \emph{not met} (lower on two games; 1.04 of the first-cycle score with Freeway excluded, whose first-cycle return is near zero). As pre-registered, we therefore make no claim about DARL in RL; we note that DARL-tuned had the lowest normalised score in both cycles (0.83 and 0.73 of ReLU's first cycle).
+\textbf{An earlier search for the second cause in MLPs.} Before Continual ImageNet, a pre-registered search over ten diagnostics in the continual MLPs found only one qualifying signature, the gradient norm ($\rho=-0.92$ and $-0.70$), which under Adam is more plausibly a symptom than a cause. The larger network and longer sequence of Continual ImageNet were needed to expose weight growth.
 
-\textbf{Transformers.} In a 4-layer character-level GPT on Tiny Shakespeare (5{,}000 iterations, 6 seeds), no units die, and validation losses are equivalent (ReLU 1.463, GELU 1.464, DARL 1.461, DARL-tuned 1.465; s.d.\ about 0.006).
-
-\subsection{What else predicts plasticity loss?}\label{sec:second}
-Default DARL keeps dead units near zero on hard MNIST and still loses plasticity (Section~\ref{sec:tierc}). To find the signature of this second form of loss, we pre-registered (WP2) ten diagnostics measured at the end of every task, for nine arms on both random-label sequences: effective rank of the hidden representations (all layers and last layer; \citealp{kumar2021implicit}), weight norm, fraction of units that live in the negative branch, mean and spread of pre-activations, gradient norm, and dead and dormant fractions. A diagnostic qualified if its value correlated with the plasticity drop across arms with $|\rho|\ge0.7$ on both sequences \emph{and} separated default from tuned DARL in at least 9 of 10 paired seeds. Only the mean gradient norm over the last 100 steps of a task qualified ($\rho=-0.92$ and $-0.70$; 10/10 seeds on both). Dead and dormant fractions correlate with the drop across arms ($\rho=0.77$--$0.90$) but fail the paired test (3--6 of 10 seeds): they do not distinguish default from tuned DARL. Effective rank separates them in every seed but correlates less strongly on MNIST ($\rho=-0.62$). Under Adam, the size of the gradient has little direct effect on the update, so a small gradient norm is more plausibly a symptom of the network no longer fitting than a cause; we did not test a gradient-norm intervention for this reason. The same ordering holds under LayerNorm (exploratory; gradient norm $\rho=-0.9$ and $-0.6$ across five arms, highest for ReDo).
-
-\subsection{Cost}
-DARL adds one EMA update and one comparison per unit per step. Folded into PReLU, inference cost equals that of PReLU. Measured on CPU for the Tier C network (784-256$^{\times4}$-10, batch 32, Adam; median of 5 repeats, \texttt{scripts/cost\_bench.py}), a training step costs 1.18$\times$ that of ReLU (PReLU 1.07$\times$, RReLU 1.11$\times$, GELU 1.08$\times$). Unfolded DARL inference costs 2.35$\times$ ReLU because of its Python-level slope computation; after \texttt{fold\_darl} it costs 1.04$\times$, the same as PReLU (1.03$\times$).
+\subsection{Computational cost}\label{sec:cost}
+DARL adds one moving-average update and one comparison per unit per step, and one number of memory per unit. On the Continual ImageNet network (MPS, median of 5 repeats), a training step takes 30.96~ms for DARL against 24.57~ms for ReLU (+26\%); LeakyReLU, ReDo, Shrink \& Perturb and L2-Init are within 0.5\% of ReLU and continual backpropagation adds 2.7\%. Most of DARL's overhead comes from finiteness checks and a Python-level slope computation in our research implementation rather than from the method; an optimised kernel is future work. The L2-Init penalty adds one pass over the parameters per step. At inference, DARL folds into PReLU and costs the same as a PReLU network (1.04$\times$ ReLU on CPU in Tier C, against 1.03$\times$ for PReLU).
 
 %=====================================================================
 \section{Discussion}
 %=====================================================================
 
-\paragraph{When does placement matter?} In static training, the units that die are few and the loss landscape stays fixed, so targeted leak mostly turns dying units into stable linear units; random or noisy slopes do better because their variance penalises the negative branch (Proposition~\ref{prop:noise}). In continual learning, units die repeatedly and in different places as the targets change. There, delivering the leak to the units that are currently dying is what matters: removing the targeting (shuffled) costs 6 points, inverting it costs 49.
+\paragraph{Two causes, two remedies.} Our results support the view that plasticity loss is not one phenomenon \citep{lyle2024disentangling}. Dead units are a cause in their own right: removing them is necessary (ReLU collapses everywhere it accumulates dead units) and, in small networks, often sufficient. On a longer and larger benchmark, a second cause appears that has nothing to do with dead units: the weights keep growing, and the network becomes harder to re-fit. Each existing remedy addresses mainly one of the two causes. Reset methods address both only indirectly and discard learned weights; L2-Init addresses weight growth but leaves units free to die; DARL addresses dead units but lets the weights grow. Addressing both explicitly is what makes DARL + L2-Init the best method on Continual ImageNet and in high-replay RL, and it is better than either of its parts.
 
-\paragraph{Why does DARL scale with width when the baselines do not?} We can only offer a hypothesis. Reset methods and Shrink \& Perturb act on a schedule whose best setting depends on how fast units go silent, which changes with width; at width 1024, tuned ReDo resets each unit about 514 times per run on MNIST (221 at width 256) and falls to chance accuracy from the second task on. DARL's intervention is local and proportional: a unit receives leak only while it is silent, and the state decays once it fires again, so there is no global rate to re-tune. Section~\ref{sec:baselines} tests the stale-tuning explanation directly by re-tuning every baseline at width 1024. The answer is mixed. Re-tuning lifts ReDo and Shrink \& Perturb on MNIST, the latter above DARL, so part of the B2 gap on MNIST was stale tuning. On CIFAR-10 re-tuning does not help any baseline beyond 25\%, and the setting that is best for Shrink \& Perturb averaged over both sequences is still near chance there. A single schedule thus does not transfer across datasets at this width, while DARL's state-driven leak does.
+\paragraph{Why targeted placement matters in continual learning.} In static training the units that die are few and the loss landscape stays fixed, so targeted leak mostly turns dying units into stable linear units (the leaky-linear trap), and random or noisy slopes do better. In continual learning units die repeatedly and in different places as the targets change; there, delivering the leak to the units that are currently dying is what matters (shuffling the slopes costs 6 points, inverting them costs 49).
 
-\paragraph{Practical recommendations.} (1) For MLP-style networks without normalisation that are trained on changing targets, DARL with $\alpha_{\max}\approx0.6$ is a strong default that needs no task-specific tuning and is free at inference. (2) With LayerNorm, use resets (ReDo) instead. (3) If dead-unit count itself matters, add slope noise (Noisy-DARL) or use RReLU. (4) Treat permuted-input benchmarks with care when studying plasticity; random-label sequences discriminate far better.
+\paragraph{Implications for industrial deployment.} For systems that must keep learning after deployment (inspection models facing new products and defects, controllers learning from reused interaction data), DARL + L2-Init has three practical properties. It needs no knowledge of when the data changes and no reset schedule, which in production is often unknown. It never discards learned weights, so a model does not temporarily forget how to work after a reset. And it costs nothing at inference, because the deployed model is a standard PReLU network that runs in any industrial inference runtime. \pending{Add the MVTec AD result.}
 
-\paragraph{Limitations.} Our continual-learning networks are MLPs of at most 4 hidden layers and 1024 units, trained on random-label sequences; we did not test convolutional or Transformer networks under continual learning, or long RL training in which plasticity loss is known to occur. With LayerNorm DARL is not the best method. The two random-label sequences disagree at width 256, so conclusions about which method is best depend on the dataset. Baseline grids are finite: at width 256 we extended them where the optimum lay on an edge, but at width 1024 the selected ReDo and Shrink \& Perturb settings are again on the edge and were not extended. DARL-tuned was selected on Tier~A only, but a single selection cannot rule out that other settings would rank methods differently. Our dead-unit criterion is defined on finite probe sets.
+\paragraph{Practical recommendations.} (1) For networks without normalisation trained on changing data, use DARL ($\alpha_{\max}\approx0.6$; transferred across all benchmarks without re-tuning) with L2-Init ($c$ selected on held-out seeds; $10^{-4}$ on both Continual ImageNet and DQN). (2) With LayerNorm, resets (ReDo) remain the better choice. (3) Monitor the parameter norm: in our experiments, its growth was the clearest warning sign of plasticity loss that dead-unit counts miss. (4) Random-label and Continual ImageNet sequences discriminate between methods far better than permuted-input benchmarks.
 
+\paragraph{Limitations.} All networks are small (up to 1024 units per layer and a 5-layer CNN), because all experiments ran on a single workstation; results on large models and Transformers under continual learning remain to be shown. The most expensive benchmarks use 14 seeds and the diagnosis uses 2. On Continual ImageNet the margin over the strongest baseline is 1 point, significant but small. The L2-Init strength must be selected per benchmark family, and on one MLP sequence it costs 1.2 points. Baseline grids are finite, and two selected baseline settings in the MLPs lie on the edge of their grids. With LayerNorm, DARL is not the best method. DARL's training step is 26\% slower in our implementation.
+
+%=====================================================================
 \section{Conclusion}
-Where the negative slope goes matters, but not in the way a purely targeted design suggests. A deterministic slope on dying units prevents collapse yet traps those units in a linear regime; slope noise releases them through an implicit penalty on the negative branch. In continual learning without normalisation, targeting is necessary, and DARL, tuned once on a static benchmark, gives the best plasticity on random-label CIFAR-10 at both widths and is the only method that stays strong on both sequences at both widths. It does not help under LayerNorm, in our RL settings or where no units die, and on MNIST resets, CReLU and Shrink \& Perturb can beat it when tuned for that setting. These boundaries, all reported against pre-registered criteria, are as much a result as the gains.
+%=====================================================================
+Dead units are a real cause of plasticity loss, and a targeted negative slope removes them reliably and for free at inference. But they are only half the story. By removing them cleanly, DARL exposed a second, separate cause, weight growth, which a pre-registered diagnosis identified and a simple penalty removes. The combination, DARL + L2-Init, is the best method we tested on Continual ImageNet and in high-replay reinforcement learning, on fresh seeds and against carefully tuned baselines, and it is designed for the setting that matters in industry: systems that must keep learning after deployment, without resets, schedules or extra inference cost. Every boundary of these claims was tested against a criterion written before the experiment, and we report the failures alongside the gains.
 
-\paragraph{Reproducibility.} All code, configurations, seeds and per-run JSON results are released \pending{URL}. 663 unit tests cover the layer, controls, folding and statistics.
+\paragraph{Reproducibility.} All code, configurations, seeds, pre-registration files and per-run results are released at \url{https://github.com/fardinnihal/DARL-Research}. Unit tests cover the layer, controls, folding and statistics; every reported criterion is computed by a script from the stored runs.
 
 \bibliographystyle{plainnat}
 \bibliography{refs}

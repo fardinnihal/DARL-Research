@@ -300,7 +300,8 @@ that must adapt to new hospitals and scanners.
 | Step 1 | diagnosis of the second cause: weight growth | done |
 | Step 2 | DARL + L2-Init on fresh seeds | done: best on Continual ImageNet and RL |
 | Step 3 | more fresh seeds (16–23, pooled n = 14) for statistical significance ([PREREG_STEP3](proposal/PREREG_STEP3.md)) | done: significant against every competitor |
-| Paper | write-up with the final results | **next** |
+| Step 4 | industrial context: continual inspection on MVTec AD; ReDo/LeakyReLU + L2-Init combinations; 3 more RL games ([PREREG_STEP4](proposal/PREREG_STEP4.md)) | **running** |
+| Paper | draft v2 rewritten around the two causes ([paper/darl_paper.pdf](paper/darl_paper.pdf)); step-4 results to be added | in progress |
 
 ## 8. Install and use
 
@@ -392,6 +393,7 @@ tests/                        unit and integration tests
 
 ## 11. Documents
 
+- Paper draft v2: [paper/darl_paper.pdf](paper/darl_paper.pdf)
 - Research proposal: [proposal/DARL_Research_Proposal_v2.pdf](proposal/DARL_Research_Proposal_v2.pdf)
 - Response to reviewer: [proposal/Response_to_Reviewer.pdf](proposal/Response_to_Reviewer.pdf)
 - Progress report 1: [progress_report/DARL_Progress_Report.pdf](progress_report/DARL_Progress_Report.pdf)
