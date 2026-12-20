@@ -116,9 +116,9 @@ def train_run(spec: Dict[str, Any]) -> Dict[str, Any]:
             m.update_enabled = False
     opt = torch.optim.Adam(net.parameters(), lr=cfg["lr"])
     use_redo = arms.uses_redo(arm)
-    l2 = cfg.get("l2init") if arm == "DARL-L2Init" else None  # step 2 variant V-b
-    if arm == "DARL-L2Init" and l2 is None:
-        raise ValueError("DARL-L2Init: l2init must be given (selected on held-out seeds)")
+    l2 = cfg.get("l2init") if arm.endswith("-L2Init") else None  # step 2 variant V-b; step 5 any *-L2Init arm
+    if arm.endswith("-L2Init") and l2 is None:
+        raise ValueError(f"{arm}: l2init must be given (selected on held-out seeds)")
     theta0 = [p.detach().clone() for p in net.parameters()] if l2 else None
     gen = torch.Generator().manual_seed(s_rest)
     N = cfg["buffer"]

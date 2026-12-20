@@ -301,6 +301,7 @@ that must adapt to new hospitals and scanners.
 | Step 2 | DARL + L2-Init on fresh seeds | done: best on Continual ImageNet and RL |
 | Step 3 | more fresh seeds (16–23, pooled n = 14) for statistical significance ([PREREG_STEP3](proposal/PREREG_STEP3.md)) | done: significant against every competitor |
 | Step 4 | industrial context: continual inspection on MVTec AD; ReDo/LeakyReLU + L2-Init combinations; 3 more RL games ([PREREG_STEP4](proposal/PREREG_STEP4.md)) | done: RL criterion met; MVTec and combination criteria not met (judged by [step4_report.py](scripts/step4_report.py)) |
+| Step 5 | confirmation on MVTec AD with 10 new seeds; two-cause rule (dead-unit fix + L2-Init) on MVTec and 5 RL games ([PREREG_STEP5](proposal/PREREG_STEP5.md)) | done: MVTec confirmation met (DARL + L2-Init beats all 7 competitors over 20 seeds); RL rule met; MVTec rule 4/6 (judged by [step5_report.py](scripts/step5_report.py)) |
 | Paper | draft v2 rewritten around the two causes ([paper/darl_paper.pdf](paper/darl_paper.pdf)); step-4 results to be added | in progress |
 
 ## 8. Install and use
@@ -400,7 +401,7 @@ tests/                        unit and integration tests
 - Progress report 2 (17 pages): [progress_report2/DARL_Progress_Report_2.pdf](progress_report2/DARL_Progress_Report_2.pdf)
 - Pre-registrations: [baselines](proposal/PREREG_BASELINES.md), [WP1–WP2](proposal/PREREG_WP1_WP2.md),
   [WP3](proposal/PREREG_WP3.md), [scope](proposal/PREREG_SCOPE.md), [diagnosis](proposal/PREREG_DIAG.md),
-  [step 2](proposal/PREREG_STEP2.md), [step 3](proposal/PREREG_STEP3.md), [step 4](proposal/PREREG_STEP4.md)
+  [step 2](proposal/PREREG_STEP2.md), [step 3](proposal/PREREG_STEP3.md), [step 4](proposal/PREREG_STEP4.md), [step 5](proposal/PREREG_STEP5.md)
 - Result reports: [diagnosis](results/diag_report.md), [step 2](results/step2_report.md), [step 3](results/step3_report.md),
   [baselines](results/baselines_report.md), [work packages](results/wp_report.md), [WP3](results/wp3_report.md),
   [hypotheses](results/hypotheses_report.md)

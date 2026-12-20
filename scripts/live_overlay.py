@@ -17,13 +17,13 @@ RES = REPO / "results"
 PROG = re.compile(r"^\[\s*(\d+)/(\d+)\].*elapsed ([\d.]+)m eta ([\d.]+)m")
 TODO = re.compile(r"runs to do")
 # (name, log, known total over all chunks of that log)
-JOBS = [("Step 4: combinations tuning, MVTec AD inspection, combinations eval (GPU)", RES / "step4_gpu.log", 114),
-        ("Step 4: DQN on 3 more games (CPU)", RES / "step4_cpu.log", 150)]
+JOBS = [("Step 5: MVTec AD new seeds + two-cause combinations (GPU)", RES / "step5_gpu.log", 120),
+        ("Step 5: DQN LeakyReLU +/- L2-Init, 5 games (CPU)", RES / "step5_cpu.log", 100)]
 # planned finish (10 Dec 04:45 launch, incl. 30-min rest every 2 h). Replaced by a measured
 # estimate once runs complete: remaining runs x average time per finished run.
 import datetime as _dt
-PLAN = {JOBS[0][0]: _dt.datetime(2026, 12, 17, 8, 0), JOBS[1][0]: _dt.datetime(2026, 12, 17, 6, 0)}
-START = {JOBS[0][0]: _dt.datetime(2026, 12, 15, 1, 13), JOBS[1][0]: _dt.datetime(2026, 12, 15, 1, 13)}
+PLAN = {JOBS[0][0]: _dt.datetime(2026, 12, 20, 12, 0), JOBS[1][0]: _dt.datetime(2026, 12, 20, 14, 0)}
+START = {JOBS[0][0]: _dt.datetime(2026, 12, 19, 3, 30), JOBS[1][0]: _dt.datetime(2026, 12, 19, 3, 30)}
 
 
 def finish_time(name, p):
@@ -46,7 +46,7 @@ def progress(log, known=None):
         lines = log.read_text(errors="replace").splitlines()
     except FileNotFoundError:
         return None
-    if known and (str(log).endswith("diag.log") or ("step2_" in str(log) or "step3_" in str(log) or "step4_" in str(log))):
+    if known and (str(log).endswith("diag.log") or ("step2_" in str(log) or "step3_" in str(log) or "step4_" in str(log) or "step5_" in str(log))):
         done = sum(" completed " in ln for ln in lines)
         return {"done": done, "total": known, "eta": None, "finished": done,
                 "queue_done": any("QUEUE_DONE" in ln for ln in lines)}
@@ -96,14 +96,13 @@ def mean_last(folder, metric):
 def previews():
     out = []
     ci = ("DARL-L2Init", "DARL-B-tuned", "ReLU", "LReLU-0.3", "ReLU-ReDo-tuned", "ReLU-CBP-tuned", "ReLU-SnP", "ReLU-L2Init")
-    out.append(("Step 4 MVTec AD continual inspection (seeds 10-19) — last acc / drop", [
-        (arm, [mean_of(RES / "step4_mvtec" / "mvtec" / arm, "summary", m) for m in ("last_acc", "plasticity_drop")]) for arm in ci]))
-    out.append(("Step 4 Continual ImageNet, + L2-Init combinations (seeds 10-23) — last acc / drop", [
-        (arm, [mean_of(RES / "step4_ci" / "cimg" / arm, "summary", m) for m in ("last_acc", "plasticity_drop")])
-        for arm in ("ReLU-ReDo-L2Init", "LReLU-0.3-L2Init")]))
-    out.append(("Step 4 DQN rr16 (seeds 10-19) — asterix / freeway / seaquest", [
-        (arm, [mean_of(RES / "step4_rl16" / g / arm, "summary", "final_return") for g in ("asterix", "freeway", "seaquest")])
-        for arm in ("DARL-L2Init", "DARL-B-tuned", "ReLU", "ReLU-ReDo")]))
+    out.append(("Step 5 MVTec AD (seeds 20-29; combos 10-29) — last acc / drop", [
+        (arm, [mean_of(RES / "step5_mvtec" / "mvtec" / arm, "summary", m) for m in ("last_acc", "plasticity_drop")])
+        for arm in ci + ("LReLU-0.3-L2Init", "ReLU-ReDo-L2Init")]))
+    out.append(("Step 5 DQN rr16 (seeds 10-19) — breakout / space_inv / asterix / freeway / seaquest", [
+        (arm, [mean_of(RES / "step5_rl16" / g / arm, "summary", "final_return")
+               for g in ("breakout", "space_invaders", "asterix", "freeway", "seaquest")])
+        for arm in ("LReLU-0.3-L2Init", "LReLU-0.3")]))
     return out
 
 
